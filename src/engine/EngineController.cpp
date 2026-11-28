@@ -3577,6 +3577,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                 captureFlowLast=captureStats;
                 loopTrace.mark("flowUpdate");
                 measured.flow=frameFlow->snapshot(host100ns());
+                // PushFPS: the latency readout drawn into the picture in full screen (VideoPresenter::present). A frame
+                // rate of 0 means none measured yet, so it is passed as missing.
+                presenter.setLatencyBadgeStats(measured.flow.softwareLatencyMs,measured.flow.softwareLatencyP95Ms,
+                    measured.flow.presentSubmitFps>0?std::optional<double>(measured.flow.presentSubmitFps):std::nullopt,measured.flow.presentLow1Fps);
                 recorder_->setPresentRateHint(measured.flow.presentSubmitFps);
                 secondRecorder_->setPresentRateHint(measured.flow.presentSubmitFps);
                 replay_->setPresentRateHint(measured.flow.presentSubmitFps);

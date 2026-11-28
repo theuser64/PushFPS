@@ -29,8 +29,16 @@ struct PresentationSettings {
     // explicit Vsync (G-SYNC/FreeSync + V-SYNC, see presentationVsync below).
     bool variableRefresh=false;
     NvidiaLowLatency nvidiaLowLatency=NvidiaLowLatency::Off;
+    // PushFPS latency readout drawn into the picture. These mirror the preferences pushLatencyOverlay,
+    // pushLatencyX / pushLatencyY (0..1000 shares of the room) and pushLatencySize (0..2). They are only
+    // drawn while fullscreen: the QML badge would cut a window hole there and stop G-SYNC.
+    bool latencyBadge=false;
+    int latencyBadgeX=0;
+    int latencyBadgeY=0;
+    int latencyBadgeSize=0;
     bool operator==(const PresentationSettings&) const = default;
-    bool valid()const{return unsigned(mode)<=2&&unsigned(display)<=2&&unsigned(outputRate)<=2&&unsigned(nvidiaLowLatency)<=1&&std::isfinite(customFps)&&customFps>=1.0&&customFps<=1000.0;}
+    bool valid()const{return unsigned(mode)<=2&&unsigned(display)<=2&&unsigned(outputRate)<=2&&unsigned(nvidiaLowLatency)<=1&&std::isfinite(customFps)&&customFps>=1.0&&customFps<=1000.0
+        &&latencyBadgeX>=0&&latencyBadgeX<=1000&&latencyBadgeY>=0&&latencyBadgeY<=1000&&latencyBadgeSize>=0&&latencyBadgeSize<=2;}
 };
 // Who owns the low queue in the interface: on an NVIDIA adapter the two
 // NVIDIA states (开 implies it, 关 clears it); on another adapter the

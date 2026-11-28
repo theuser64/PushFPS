@@ -1263,13 +1263,14 @@ Window {
     }
     // PushFPS: measured latency and frame rate over the picture (quick setup switch). It sits where the
     // user dragged it, inside the picture's rectangle (the top left corner until then).
+    // In full screen the engine draws the readout into the picture instead (no window hole, so G-SYNC stays on).
     PushLatencyBadge {
         z: 31
         areaX: videoHost.x
         areaY: videoHost.y
         areaWidth: videoHost.width
         areaHeight: videoHost.height
-        visible: wanted && stats.running === true && videoHost.width > 200 && root.page !== "home" && root.page !== "set"
+        visible: wanted && stats.running === true && videoHost.width > 200 && root.page !== "home" && root.page !== "set" && !root.fullscreen
     }
 
     // RivaTuner, NVIDIA's overlay or GamePP started after Veyra (QmlPlayerBridge): RTSS's

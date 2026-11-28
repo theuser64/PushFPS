@@ -2,6 +2,7 @@
 #include "veyra/engine/PushDisplayCap.h"
 #include "veyra/engine/PushPresentScaling.h"
 #include "veyra/engine/PushCompareLine.h"
+#include "veyra/engine/PushLatencyBadgeLayout.h" // PushFPS: the fullscreen latency readout drawn into the picture
 #include "veyra/engine/DoviCurveAdapter.h" // custom: Dolby Vision level 1 -> curve
 #include "veyra/engine/PresentationGeometry.h"
 #include "veyra/engine/PushAmbient.h"
@@ -13,6 +14,25 @@
 #include <array>
 #include <memory>
 namespace veyra::engine {
+// PushFPS latency readout colour in the output's encoding. SDR takes the value as it is. HDR takes it as
+// sRGB and converts it like the comparison line's white: scRGB (1.0 = 80 nits, so 203 nits = 203/80), or HDR10
+// PQ code values (ST 2084 encode of linear * 203 nits). Writes out[0..2] and out[3] = 1.
+static void pushLatencyBadgeColour(float r,float g,float b,bool hdr,bool hdr10,float out[4]){
+    const float in[3]={r,g,b};
+    for(int i=0;i<3;++i){
+        float v=in[i];
+        if(hdr){
+            const float linear=v<=0.04045f?v/12.92f:std::pow((v+0.055f)/1.055f,2.4f);
+            if(hdr10){
+                constexpr float m1=0.1593017578125f,m2=78.84375f,c1=0.8359375f,c2=18.8515625f,c3=18.6875f;
+                const float y=std::pow(linear*203.0f/10000.0f,m1);
+                v=std::pow((c1+c2*y)/(1.0f+c3*y),m2);
+            }else v=linear*203.0f/80.0f;
+        }
+        out[i]=v;
+    }
+    out[3]=1.0f;
+}
 bool VideoPresenter::beginSourceInput(uint64_t stallUs){
     if(!reflexInputFrame_&&reflex_.active())reflexInputFrame_=reflex_.begin(stallUs);
     auto* xess=sink_.xess();if(!xess)return true;
@@ -568,6 +588,35 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // PushFPS crop: whatever is drawn after the picture (subtitles, provider work) gets the whole buffer again.
     // (4.2.1: also after a comparison with the sides swapped, whose scissor ends at the picture's right edge and starts at the line.)
     if(cropped||(comparison==2&&compareSwapped)){const D3D12_RECT whole{0,0,LONG(sink_.bufferWidth()),LONG(sink_.bufferHeight())};list->RSSetScissorRects(1,&whole);}
+    // PushFPS latency readout in full screen: drawn into the picture as plain rectangles (background, dot, then
+    // every lit font pixel in one call), like the comparison line. No window hole is cut, so G-SYNC stays on.
+    // Windowed mode keeps the QML badge. Runs for real and generated frames alike.
+    if(badgeSettings_.latencyBadge&&badgeSettings_.fullscreen&&sink_.bufferWidth()>0&&sink_.bufferHeight()>0){
+        const D3D12_RECT whole{0,0,LONG(sink_.bufferWidth()),LONG(sink_.bufferHeight())};list->RSSetScissorRects(1,&whole);
+        const BadgeLayout badge=pushLatencyBadgeLayout(pushLatencyBadgeText(badgeMean_,badgeP95_,badgeFps_,badgeLow_),pushLatencyBadgeLevel(badgeMean_),
+            BadgeRect{pictureRect.left,pictureRect.top,pictureRect.right,pictureRect.bottom},int(sink_.bufferHeight()),
+            badgeSettings_.latencyBadgeSize,badgeSettings_.latencyBadgeX,badgeSettings_.latencyBadgeY);
+        const bool hdr=graph.hdrOutput(),hdr10=graph.hdr10Output();
+        const float whiteLevel=hdr10?kPushCompareWhitePq:hdr?kPushCompareWhiteScRgb:1.0f;
+        // The dot by level: 0 grey (no numbers), 1 green (under 30 ms), 2 amber (under 60 ms), 3 red.
+        static constexpr float kBadgeDot[4][3]={{0.5f,0.5f,0.5f},{0.55f,0.88f,0.29f},{0.96f,0.78f,0.29f},{1.0f,0.42f,0.36f}};
+        const auto toRect=[](const BadgeRect& r){return D3D12_RECT{r.left,r.top,r.right,r.bottom};};
+        float colour[4]{};
+        if(badge.background.right>badge.background.left&&badge.background.bottom>badge.background.top){
+            pushLatencyBadgeColour(0.04f,0.05f,0.04f,hdr,hdr10,colour);
+            const D3D12_RECT background=toRect(badge.background);list->ClearRenderTargetView(rtv,colour,1,&background);
+            const float* dot=kBadgeDot[badge.level];
+            pushLatencyBadgeColour(dot[0],dot[1],dot[2],hdr,hdr10,colour);
+            const D3D12_RECT dotRect=toRect(badge.dot);list->ClearRenderTargetView(rtv,colour,1,&dotRect);
+        }
+        std::vector<D3D12_RECT> glyphs;glyphs.reserve(badge.text.size());
+        for(const auto& px:badge.text)glyphs.push_back(toRect(px));
+        // Never an empty list: ClearRenderTargetView with no rectangles clears the whole target.
+        if(!glyphs.empty()){
+            const float ink[4]={whiteLevel,whiteLevel,whiteLevel,1.0f};
+            list->ClearRenderTargetView(rtv,ink,UINT(glyphs.size()),glyphs.data());
+        }
+    }
     for(auto& b:barriers)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
     if(copyBeforePresent_)barriers[1].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
     list->ResourceBarrier(2,barriers);
@@ -844,6 +893,8 @@ double VideoPresenter::displayRefreshHz(){
     return refreshHz_;
 }
 PresentationSettings VideoPresenter::configurePresentation(gfx::D3D12DeviceContext& ctx,PresentationSettings requested,bool fg,std::wstring& status){
+    // PushFPS latency readout: the UI's request as it came in, before anything below changes it (present() draws from it).
+    badgeSettings_=requested;
     // The NVIDIA choice only runs on an NVIDIA adapter, where it implies the
     // low queue. Another adapter keeps the plain switch's value; the UI retains
     // the choice for the next NVIDIA session (syncNvidiaLowLatencyQueue).

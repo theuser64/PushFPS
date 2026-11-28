@@ -29,6 +29,9 @@ public:
     void setNextCaptureCreator(ID3D12Resource* texture,bool generated){captureCreator_=texture;captureCreatorGenerated_=generated;}
     // Shared refresh/VRR states (the engine's); must outlive the presenter.
     void setDisplayStates(DisplayStateService* states){displayStates_=states;}
+    // PushFPS fullscreen latency readout: the numbers present() draws into the picture (see PushLatencyBadgeLayout.h).
+    // Called on the thread that calls present(), so nothing is locked.
+    void setLatencyBadgeStats(std::optional<double> meanMs,std::optional<double> p95Ms,std::optional<double> fps,std::optional<double> low1Fps){badgeMean_=meanMs;badgeP95_=p95Ms;badgeFps_=fps;badgeLow_=low1Fps;}
     ~VideoPresenter(){close();}
     // mediaClockPaced: the owner already waits on a media clock before each
     // source (file playback). Retained for diagnostics; XeLL low latency must
@@ -178,6 +181,10 @@ private:
     // Custom: Dolby Vision level 1 for the frame being presented. Purely
     // additive: the blit uses it only when the follow switch is on.
     pipeline::DoviFrameInfo latestDovi_{};
+    // PushFPS latency readout in full screen: the readout settings as the UI asked for them (kept by
+    // configurePresentation), and the last measured numbers (setLatencyBadgeStats).
+    PresentationSettings badgeSettings_{};
+    std::optional<double> badgeMean_,badgeP95_,badgeFps_,badgeLow_;
     // Exponential smoothing for the follow inputs. A sliding window was used here
     // first and was wrong: halving a running sum and its integer count keeps the
     // ratio only when the count is even, so on odd counts the average gained a

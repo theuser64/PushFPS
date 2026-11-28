@@ -673,6 +673,15 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
         impl_->engine.requestPresentation(impl_->presentation);
         emit presentationChanged();
     }
+    // PushFPS latency readout: in full screen the picture draws it (windowed mode keeps the QML badge).
+    if(key==QLatin1String("pushLatencyOverlay")||key==QLatin1String("pushLatencyX")||key==QLatin1String("pushLatencyY")||key==QLatin1String("pushLatencySize")){
+        impl_->presentation.latencyBadge=impl_->prefBool("pushLatencyOverlay",false);
+        impl_->presentation.latencyBadgeX=std::clamp(impl_->prefInt("pushLatencyX",0),0,1000);
+        impl_->presentation.latencyBadgeY=std::clamp(impl_->prefInt("pushLatencyY",0),0,1000);
+        impl_->presentation.latencyBadgeSize=std::clamp(impl_->prefInt("pushLatencySize",0),0,2);
+        impl_->engine.requestPresentation(impl_->presentation);
+        emit presentationChanged();
+    }
     if(key==QLatin1String("prewarmEnhancement")){
         impl_->engine.setEnhancementPrewarmEnabled(impl_->prefBool("prewarmEnhancement",false));
         if(impl_->prefBool("prewarmEnhancement",false))scheduleEnhancementPrewarm();

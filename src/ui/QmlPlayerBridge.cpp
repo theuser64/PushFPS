@@ -428,6 +428,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const auto saved = impl_->prefs.value(QStringLiteral("presentation")).toMap();
         auto& pr = impl_->presentation;
         pr.hdrFgCompatibility = impl_->prefBool("hdrFgCompatibility", false);
+        // PushFPS latency readout (drawn into the picture in full screen): the same preferences as applyPreference.
+        pr.latencyBadge = impl_->prefBool("pushLatencyOverlay", false);
+        pr.latencyBadgeX = std::clamp(impl_->prefInt("pushLatencyX", 0), 0, 1000);
+        pr.latencyBadgeY = std::clamp(impl_->prefInt("pushLatencyY", 0), 0, 1000);
+        pr.latencyBadgeSize = std::clamp(impl_->prefInt("pushLatencySize", 0), 0, 2);
         if (!saved.isEmpty()) {
             pr.enabled = saved.value(QStringLiteral("lowQueue")).toBool();
             // Before NVIDIA-specific choices, the low queue meant On on NVIDIA.
