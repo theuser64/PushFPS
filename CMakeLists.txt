@@ -1223,6 +1223,10 @@ target_include_directories(veyra_push_psn_sign_in_tests PRIVATE ${CMAKE_CURRENT_
 add_executable(veyra_push_kbm_tests tests/unit/PushKbmTests.cpp)
 target_compile_features(veyra_push_kbm_tests PRIVATE cxx_std_20)
 target_include_directories(veyra_push_kbm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# WASDsense: the network pad's packet and pacing (remoteplay/PushNetpad.h; pure, also builds with g++).
+add_executable(veyra_push_netpad_tests tests/unit/PushNetpadTests.cpp)
+target_compile_features(veyra_push_netpad_tests PRIVATE cxx_std_20)
+target_include_directories(veyra_push_netpad_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # PushFPS: how long a PS5 reconnect waits (remoteplay/PushRetryWait.h) and FFmpeg's lines in the log
 # (media/PushLogLimiter.h); both pure, also build with g++.
 add_executable(veyra_push_packet_stamps_tests tests/unit/PushPacketStampsTests.cpp)
@@ -1625,6 +1629,8 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/PushOcrWinrt.cpp include/veyra/ui/PushOcr.h
     # PushFPS: the keyboard and mouse as a controller for a console (remoteplay/PushKbm.h has the rules).
     src/ui/PushKbmCapture.cpp include/veyra/ui/PushKbmCapture.h
+    # WASDsense: the controller straight to the PS5 over the LAN (remoteplay/PushNetpad.h has the packet).
+    src/ui/PushNetpadSender.cpp include/veyra/ui/PushNetpadSender.h include/veyra/remoteplay/PushNetpad.h
     # PushFPS: the Discord status (ui/PushDiscordPresence.h decides, PushDiscordClient carries it to Discord).
     src/ui/PushDiscordClient.cpp include/veyra/ui/PushDiscordClient.h include/veyra/ui/PushDiscordPresence.h
     include/veyra/ui/QmlPlayerBridge.h include/veyra/ui/ThumbnailProvider.h
@@ -1644,6 +1650,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/bridge/PushStream.cpp
     src/ui/bridge/PushControl.cpp
     src/ui/bridge/PushKbm.cpp
+    src/ui/bridge/PushNetpad.cpp
     src/ui/bridge/PushDiscord.cpp
     src/ui/bridge/PushOcr.cpp
     src/ui/bridge/PushStudio.cpp

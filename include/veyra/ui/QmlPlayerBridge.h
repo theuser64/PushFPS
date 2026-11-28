@@ -229,6 +229,8 @@ class QmlPlayerBridge : public QObject {
     // PushFPS: the keyboard and mouse as a controller (ui/PushKbmCapture.h, bridge/PushKbm.cpp).
     // {built, on, available, captured, target: ""|ps5|ps5control|xbox, releaseName, listenControl, listenSlot}
     Q_PROPERTY(QVariantMap pushKbm READ pushKbm NOTIFY pushKbmChanged)
+    // WASDsense: the controller straight to the PS5 over the LAN (bridge/PushNetpad.cpp).
+    Q_PROPERTY(QVariantMap pushNetpad READ pushNetpad NOTIFY pushNetpadChanged)
     // PushFPS: the Discord status (ui/PushDiscordPresence.h, bridge/PushDiscord.cpp).
     // {on, state: off|looking|connected|refused, showing (Discord shows the line now), picture (a console plays)}
     Q_PROPERTY(QVariantMap pushDiscord READ pushDiscord NOTIFY pushDiscordChanged)
@@ -909,6 +911,9 @@ public:
     Q_INVOKABLE QVariantMap pushKbmDefaults() const;
     Q_INVOKABLE QStringList pushKbmControls() const;
     QVariantMap pushKbm() const;
+    // WASDsense. key: enabled | background (bool), host (text), port (number), key (hex text).
+    Q_INVOKABLE void pushNetpadSet(const QString& key, const QVariant& value);
+    QVariantMap pushNetpad() const;
     QVariantMap pushDiscord() const;
     QString remotePlayHost() const;
     void setRemotePlayHost(const QString& value);
@@ -1717,6 +1722,7 @@ signals:
     void ps5Changed();
     void ps5ControlChanged();
     void pushKbmChanged();
+    void pushNetpadChanged();
     void pushDiscordChanged();
     void pushKbmBinding(int control, int slot, int code);
     void moonlightUiChanged();
@@ -1872,6 +1878,8 @@ private:
     void setupKbm();
     void pushApplyKbm();
     void tickKbm();
+    void tickNetpad();
+    void stopNetpad();
     void tickDiscord();
     void kbmSend(bool movement);
     void refreshKbmState();

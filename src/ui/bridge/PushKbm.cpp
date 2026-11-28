@@ -113,6 +113,7 @@ void QmlPlayerBridge::tickKbm() {
     using T = Impl::KbmTarget;
     T target = T::None;
     if (s.remotePlay && s.running && !s.failed && i.controllerTimer && i.controllerTimer->isActive()) target = T::Ps5;
+    else if (i.netpadTimer && i.netpadTimer->isActive() && i.netpadSocket.isOpen()) target = T::Net;   // WASDsense
     else if (!s.remotePlay && i.ps5ControlTimer && i.ps5ControlTimer->isActive() &&
              i.ps5ControlState.value(QStringLiteral("state")).toString() == QLatin1String("connected")) target = T::Ps5Control;
 #ifdef VEYRA_ENABLE_XBOX
@@ -218,6 +219,7 @@ void QmlPlayerBridge::kbmSend(bool movement) {
     switch (i.kbmTarget) {
     case T::Ps5:
     case T::Ps5Control: i.engine.remotePlayController(i.kbm->apply(pad, kbm::Console::Ps5)); break;
+    case T::Net: i.netpadOut(i.kbm->apply(pad, kbm::Console::Ps5)); break;   // WASDsense: paced in netpadOut
     case T::Xbox:
 #ifdef VEYRA_ENABLE_XBOX
         i.engine.xboxController(i.kbm->apply(pad, kbm::Console::Xbox));
@@ -242,7 +244,8 @@ void QmlPlayerBridge::refreshKbmState() {
     next[QStringLiteral("captured")] = have && i.kbm->captured();
     next[QStringLiteral("target")] = i.kbmTarget == T::Ps5 ? QStringLiteral("ps5")
                                    : i.kbmTarget == T::Ps5Control ? QStringLiteral("ps5control")
-                                   : i.kbmTarget == T::Xbox ? QStringLiteral("xbox") : QString();
+                                   : i.kbmTarget == T::Xbox ? QStringLiteral("xbox")
+                                   : i.kbmTarget == T::Net ? QStringLiteral("net") : QString();
     next[QStringLiteral("releaseName")] = i.kbmReleaseName;
     const bool waiting = have && i.kbm->settings().on && !i.kbm->available();
     next[QStringLiteral("waiting")] = waiting ? [&] { const auto id = kbm::kWaitingIds[std::size_t(i.kbmWaiting)]; return QString::fromLatin1(id.data(), qsizetype(id.size())); }() : QString();

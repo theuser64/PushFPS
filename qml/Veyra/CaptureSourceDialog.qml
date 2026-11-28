@@ -51,6 +51,18 @@ DialogLayer {
     readonly property bool live: veyra.captureSignalLevel !== "idle"
     readonly property var pc: veyra.ps5Control
     readonly property bool pcOn: pc.available === true && pc.enabled === true
+    // WASDsense: the controller straight to the PS5 over the LAN (bridge/PushNetpad.cpp).
+    readonly property var np: veyra.pushNetpad
+    readonly property bool npOn: np.available === true && np.enabled === true
+    readonly property string npTag: {
+        switch (np.state) {
+        case "sending": return qsTr("发送中")
+        case "waiting": return qsTr("等待画面")
+        case "nohost": return qsTr("未填地址")
+        case "failed": return qsTr("连接失败")
+        default: return qsTr("已关闭")
+        }
+    }
     readonly property string pcTag: {
         switch (pc.state) {
         case "starting": return qsTr("连接中")
@@ -610,6 +622,84 @@ DialogLayer {
         visible: captureDialog.pcOn
         text: (captureDialog.pcStatus.length > 0 ? captureDialog.pcStatus + "\n" : "")
               + qsTr("PS5 仍会发一路 720p 30fps、约 5 Mbps 的保活画面，本机收到即丢弃；PS5 同一时间只允许一个远程游玩连接。再串流时记得选择上面的「音频输入」。")
+    }
+    // WASDsense: the pad, mouse and keyboard go to a payload on the PS5 over UDP, which makes them a
+    // virtual DualSense there. No Remote Play session.
+    DialogSection { visible: captureDialog.np.available === true; text: qsTr("网络控制 PS5（WASDsense）") }
+    DialogGroup {
+        visible: captureDialog.np.available === true
+        VRow {
+            label: qsTr("通过网络控制 PS5")
+            hint: qsTr("手柄、鼠标和键盘直接经局域网发给 PS5 上的 WASDsense 载荷，在 PS5 上变成虚拟 DualSense，不经远程游玩。打开时请关闭上面的「用远程游玩控制 PS5」")
+            RowLayout {
+                spacing: 6
+                VTag {
+                    objectName: "capture-netpad-state"
+                    visible: captureDialog.npOn
+                    Layout.alignment: Qt.AlignVCenter
+                    text: captureDialog.npTag
+                    kind: captureDialog.np.state === "sending" ? "ok" : captureDialog.np.state === "failed" || captureDialog.np.state === "nohost" ? "warn" : ""
+                }
+                VSwitch {
+                    objectName: "capture-netpad"
+                    checked: captureDialog.npOn
+                    onToggled: checked => veyra.pushNetpadSet("enabled", checked)
+                }
+            }
+        }
+        VRow {
+            visible: captureDialog.npOn
+            label: qsTr("PS5 地址")
+            hint: qsTr("PS5 的局域网 IP，例如 192.168.1.20")
+            DialogTextField {
+                objectName: "capture-netpad-host"
+                implicitWidth: 170
+                placeholder: "192.168.1.20"
+                text: captureDialog.np.host || ""
+                onEdited: t => { if (t.trim() !== (captureDialog.np.host || "")) veyra.pushNetpadSet("host", t) }
+            }
+        }
+        VRow {
+            visible: captureDialog.npOn
+            label: qsTr("端口")
+            hint: qsTr("和 PS5 上 netpad.conf 的 port 一致，默认 39555")
+            DialogTextField {
+                objectName: "capture-netpad-port"
+                implicitWidth: 90
+                text: String(captureDialog.np.port || 39555)
+                validator: IntValidator { bottom: 1; top: 65535 }
+                onEdited: t => { if (Number(t) !== captureDialog.np.port) veyra.pushNetpadSet("port", Number(t)) }
+            }
+        }
+        VRow {
+            visible: captureDialog.npOn
+            label: qsTr("密钥")
+            hint: qsTr("和 PS5 上 netpad.conf 的 key 一致；没设就留空")
+            DialogTextField {
+                objectName: "capture-netpad-key"
+                implicitWidth: 170
+                placeholder: "0123456789abcdef"
+                text: captureDialog.np.key || ""
+                onEdited: t => { if (t.trim() !== (captureDialog.np.key || "")) veyra.pushNetpadSet("key", t) }
+            }
+        }
+        VRow {
+            visible: captureDialog.npOn
+            label: qsTr("后台也发送")
+            hint: qsTr("PushFPS 不在前台时手柄也继续控制 PS5")
+            VSwitch {
+                objectName: "capture-netpad-background"
+                checked: captureDialog.np.background === true
+                onToggled: checked => veyra.pushNetpadSet("background", checked)
+            }
+        }
+    }
+    DialogNote {
+        objectName: "capture-netpad-note"
+        visible: captureDialog.npOn && captureDialog.np.state === "sending"
+        text: qsTr("正在发送到 %1 · 已发送 %2 个数据包").arg(captureDialog.np.address || "").arg(captureDialog.np.sent || 0)
+              + ((captureDialog.np.failed || 0) > 0 ? qsTr(" · 失败 %1").arg(captureDialog.np.failed) : "")
+              + ((captureDialog.np.pad || "").length > 0 ? " · " + captureDialog.np.pad : "")
     }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {

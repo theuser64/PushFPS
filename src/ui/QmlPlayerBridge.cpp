@@ -646,6 +646,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         tickPs5();
         tickMoonlight();
         tickXbox();
+        tickNetpad();
         tickKbm();
         tickDiscord();
         // Geometry uses the source DAR and the same transform as mouse/compare.

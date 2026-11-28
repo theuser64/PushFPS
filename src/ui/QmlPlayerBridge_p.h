@@ -115,6 +115,9 @@ class QProcess;
 #endif
 // PushFPS: the keyboard and mouse as a controller (bridge/PushKbm.cpp); built in every configuration.
 #include "veyra/ui/PushKbmCapture.h"
+// PushFPS (WASDsense): the controller straight to the PS5 over the LAN (bridge/PushNetpad.cpp).
+#include "veyra/remoteplay/PushNetpad.h"
+#include "veyra/ui/PushNetpadSender.h"
 // PushFPS: the Discord status (bridge/PushDiscord.cpp).
 #include "veyra/ui/PushDiscordClient.h"
 #include <future>
@@ -574,14 +577,33 @@ struct QmlPlayerBridge::Impl {
     // One SDL pad reader shared by PS5 stream, PS5 手柄控制, PC and Xbox streaming.
     // Each user acquires it and only the last release stops it, so the timer of a
     // source that just ended never cuts off the pad the next source started using.
-    enum PadUser : unsigned { PadPs5 = 1, PadPs5Control = 2, PadMoonlight = 4, PadXbox = 8 };
+    enum PadUser : unsigned { PadPs5 = 1, PadPs5Control = 2, PadMoonlight = 4, PadXbox = 8, PadNetpad = 16 };
     unsigned padUsers = 0;
     remoteplay::PadMissing padMissing;       // PushFPS: says once that a stream plays without a controller
     // PushFPS: the keyboard and mouse as a controller (bridge/PushKbm.cpp). kbmPad is the controller's last
     // state, sent again with the keys when they change between two polls; kbmTarget is the session served.
     std::unique_ptr<ui::PushKbmCapture> kbm;
     remoteplay::ControllerState kbmPad;
-    enum class KbmTarget { None, Ps5, Ps5Control, Xbox } kbmTarget = KbmTarget::None;
+    enum class KbmTarget { None, Ps5, Ps5Control, Xbox, Net } kbmTarget = KbmTarget::None;
+    // WASDsense (bridge/PushNetpad.cpp): while a local picture plays and "Control the PS5 over the
+    // network" is on, the pad (and the keyboard and mouse) are read every 2 ms and each changed state
+    // goes to the PS5 as a UDP datagram at once; netpadState is what pushNetpad() answers.
+    QTimer* netpadTimer = nullptr;
+    ui::PushNetpadSender netpadSocket;
+    remoteplay::netpad::Pacer netpadPacer;
+    std::uint32_t netpadSeq = 0;
+    std::uint64_t netpadKey = 0;              // read when the link opens
+    std::uint64_t netpadSent = 0, netpadFailed = 0;
+    std::string netpadError;
+    QVariantMap netpadState;
+    void netpadOut(const remoteplay::ControllerState& state, bool force = false) {
+        if (!netpadSocket.isOpen()) return;
+        const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (!force && !netpadPacer.due(state, nowUs)) return;
+        const auto packet = remoteplay::netpad::encode(++netpadSeq, state, netpadKey);
+        if (netpadSocket.send(packet.data(), packet.size())) ++netpadSent; else ++netpadFailed;
+        netpadPacer.sent(state, nowUs);
+    }
     std::chrono::steady_clock::time_point kbmMovedSent{};   // the last send of mouse movement alone
     // Switched on and no session takes them: why (remoteplay::kbm::kWaitingIds), shown and said when the
     // release key or a click on the picture asks for them; the session the "ready" notice was given for.
@@ -607,13 +629,13 @@ struct QmlPlayerBridge::Impl {
     bool acquirePad(unsigned user) {
         const bool ok = controller.start(); // no-op once initialized
         padUsers |= user;
-        controller.setFollowLastPressed((padUsers & PadPs5Control) != 0);
+        controller.setFollowLastPressed((padUsers & (PadPs5Control | PadNetpad)) != 0);
         return ok;
     }
     void releasePad(unsigned user) {
         padUsers &= ~user;
         if (!padUsers) controller.stop();
-        else controller.setFollowLastPressed((padUsers & PadPs5Control) != 0);
+        else controller.setFollowLastPressed((padUsers & (PadPs5Control | PadNetpad)) != 0);
     }
 #endif
     std::jthread ps5Worker;                  // last: joined before what it touches
