@@ -118,6 +118,65 @@ bool g_videoHiddenByProbe = false;
 // window looked frozen (field report 2026-10-01).
 bool g_videoBlanked = false;
 
+// Fullscreen G-SYNC experiments (off unless the variable is 1 when PushFPS starts).
+// G-SYNC Compatible stayed off in fullscreen while it worked in a window: in fullscreen the
+// top-level window the driver sees is the Qt interface's own swapchain, which presents only
+// when the interface changes, and the picture's swapchain is a child window with a region.
+//   PUSHFPS_EXP_FS_TOPLEVEL=1  in fullscreen the picture's window becomes a top-level popup
+//                              that covers the monitor (no region), owned by the interface
+//   PUSHFPS_EXP_NO_FS_MARK=1   do not mark the interface window fullscreen for the taskbar
+bool g_expFsToplevel = false;
+bool g_expNoFsMark = false;
+bool g_videoDetached = false;      // the picture is a top-level popup (PUSHFPS_EXP_FS_TOPLEVEL)
+bool g_videoGeometryStale = false; // after re-attaching: place the child again even if the rect is equal
+bool g_videoRegionStale = false;   // after re-attaching: rebuild the region even if the covers are equal
+
+void detachVideoForFullscreen(QQuickWindow* window) {
+    if (g_videoDetached || !g_video || !window) return;
+    const HWND owner = reinterpret_cast<HWND>(window->winId());
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &info)) {
+        veyra::log::error("exp", std::format("fs-toplevel: GetMonitorInfo failed err={}", GetLastError()));
+        return;
+    }
+    SetWindowRgn(g_video, nullptr, TRUE);
+    SetParent(g_video, nullptr);
+    const LONG_PTR style = GetWindowLongPtrW(g_video, GWL_STYLE);
+    SetWindowLongPtrW(g_video, GWL_STYLE, (style & ~WS_CHILD) | WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+    const LONG_PTR ex = GetWindowLongPtrW(g_video, GWL_EXSTYLE);
+    // Never activated: keyboard focus and shortcuts stay with the interface window, and
+    // WM_NCHITTEST already answers HTTRANSPARENT, so the pointer reaches the interface below.
+    SetWindowLongPtrW(g_video, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    // An owned popup stays above its owner and is minimised with it.
+    SetWindowLongPtrW(g_video, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+    const RECT r = info.rcMonitor;
+    SetLastError(0);
+    const BOOL placed = SetWindowPos(g_video, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                                     SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    g_videoDetached = true;
+    veyra::log::info("exp", std::format("fs-toplevel: picture detached as a top-level popup rect=({},{}) {}x{} result={} error={} style=0x{:X} ex=0x{:X}",
+        r.left, r.top, r.right - r.left, r.bottom - r.top, placed != 0, placed ? 0 : GetLastError(),
+        static_cast<unsigned long long>(GetWindowLongPtrW(g_video, GWL_STYLE)),
+        static_cast<unsigned long long>(GetWindowLongPtrW(g_video, GWL_EXSTYLE))));
+}
+
+void attachVideoAfterFullscreen(QQuickWindow* window) {
+    if (!g_videoDetached || !g_video || !window) return;
+    const HWND parent = reinterpret_cast<HWND>(window->winId());
+    SetWindowLongPtrW(g_video, GWLP_HWNDPARENT, 0);
+    const LONG_PTR ex = GetWindowLongPtrW(g_video, GWL_EXSTYLE);
+    SetWindowLongPtrW(g_video, GWL_EXSTYLE, ex & ~WS_EX_NOACTIVATE);
+    SetParent(g_video, parent);
+    const LONG_PTR style = GetWindowLongPtrW(g_video, GWL_STYLE);
+    SetWindowLongPtrW(g_video, GWL_STYLE, (style & ~WS_POPUP) | WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+    SetWindowPos(g_video, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    g_videoDetached = false;
+    g_videoGeometryStale = true;
+    g_videoRegionStale = true;
+    veyra::log::info("exp", std::format("fs-toplevel: picture attached to the interface again parent={}",
+        GetParent(g_video) == parent));
+}
+
 void blankVideo(const char* why) {
     if (!g_video || g_videoBlanked) return;
     g_videoBlanked = true;
@@ -252,6 +311,7 @@ bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host) {
     // Called every rendered frame: only a changed rect reaches the window manager,
     // so a moving popover never makes the presenter see a spurious resize.
     static RECT last{-1, -1, -1, -1};
+    if (g_videoGeometryStale) { last = RECT{-1, -1, -1, -1}; g_videoGeometryStale = false; }
     if (IsWindowVisible(g_video) && last.left == x && last.top == y && last.right == w && last.bottom == h) return true;
     last = RECT{x, y, w, h};
     SetLastError(0);
@@ -264,7 +324,7 @@ bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host) {
     return placed != 0;
 }
 
-struct Cover { QRectF rect; qreal radius = 0; };
+struct Cover { QRectF rect; qreal radius = 0; QString name; };
 
 // cineIn (pages.css @keyframes cineIn, plan M21): the stage is clipped with
 // inset(12% 0 12% 0) and expands to inset(0). The picture is a native window, so
@@ -309,7 +369,11 @@ void collectCovers(QQuickItem* item, QList<Cover>& out) {
         // Scale is folded into the scene rect; the corner radius scales with it.
         const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
         const qreal s = item->width() > 0 ? r.width() / item->width() : 1.0;
-        out << Cover{r, item->property("coverRadius").toReal() * s};
+        // The name says which item cut a hole (fullscreen G-SYNC investigation: two covers
+        // stayed while nothing showed over the picture).
+        const QString name = !item->objectName().isEmpty() ? item->objectName()
+            : QString::fromLatin1(item->metaObject()->className());
+        out << Cover{r, item->property("coverRadius").toReal() * s, name};
     }
     for (QQuickItem* child : item->childItems()) collectCovers(child, out);
 }
@@ -341,6 +405,7 @@ void syncVideoCovers(QQuickWindow* window, QQuickItem* host, qreal inset) {
     static QList<QRect> last;
     // blankVideo() set the region behind this cache's back.
     if (g_videoBlanked) { last.clear(); g_videoBlanked = false; }
+    if (g_videoRegionStale) { last.clear(); g_videoRegionStale = false; }
     QList<QRect> holes;       // x, y, w, h; the radius rides along as a fifth rect
     for (const Cover& c : covers) {
         const QRectF local = c.rect.translated(-origin);
@@ -409,9 +474,13 @@ void syncVideoCovers(QQuickWindow* window, QQuickItem* host, qreal inset) {
     const int result = SetWindowRgn(g_video, region, TRUE); // the system owns the region on success
     const DWORD error = result ? 0 : GetLastError();
     if (!result) DeleteObject(region);
+    QStringList coverNames;
+    for (const Cover& c : covers)
+        coverNames << QStringLiteral("%1@%2,%3 %4x%5").arg(c.name).arg(int(c.rect.x())).arg(int(c.rect.y()))
+                                                    .arg(int(c.rect.width())).arg(int(c.rect.height()));
     veyra::log::info("qml-window", std::format(
-        "SetWindowRgn covers={} size={}x{} result={} error={}",
-        covers.size(), w, h, result, error));
+        "SetWindowRgn covers={} size={}x{} result={} error={} items=[{}]",
+        covers.size(), w, h, result, error, coverNames.join(QStringLiteral("; ")).toStdString()));
     logVideoWindowState(window, host, "region");
 }
 } // namespace
@@ -926,6 +995,10 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     //   --exit-after <ms>       quit the app by itself after N ms, so a test run ends
     //                           through the engine's own teardown instead of a kill
     //   --video-probe <normal|hidden|no-region|covers-only>  native-window diagnosis
+    g_expFsToplevel = qEnvironmentVariableIntValue("PUSHFPS_EXP_FS_TOPLEVEL") > 0;
+    g_expNoFsMark = qEnvironmentVariableIntValue("PUSHFPS_EXP_NO_FS_MARK") > 0;
+    veyra::log::info("exp", std::format("fullscreen G-SYNC experiments: fsToplevel={} noFsMark={} vsyncVrr={}",
+        g_expFsToplevel, g_expNoFsMark, qEnvironmentVariableIntValue("PUSHFPS_EXP_VSYNC_VRR") > 0));
     const QStringList args = QCoreApplication::arguments();
     QString openPath;
     QVariantMap testOptions;
@@ -1105,6 +1178,10 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     // ITaskbarList2::MarkFullscreenWindow states it explicitly.
     QObject::connect(window, &QWindow::visibilityChanged, &app, [window](QWindow::Visibility visibility) {
         const bool full = visibility == QWindow::FullScreen;
+        if (g_expNoFsMark) {
+            veyra::log::info("qml-window", std::format("taskbar fullscreen mark={} skipped (PUSHFPS_EXP_NO_FS_MARK)", full));
+            return;
+        }
         ITaskbarList2* taskbar = nullptr;
         const HRESULT created = CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar));
         HRESULT marked = created;
@@ -1219,6 +1296,14 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             veyra::log::info("qml", std::format("video host geometry {}x{} at {},{}",
                                                 w, h, int(host->x()), int(host->y())));
         }
+        // PUSHFPS_EXP_FS_TOPLEVEL: in fullscreen the picture is its own top-level window over
+        // the whole monitor, with no region; it goes back into the layout when fullscreen ends.
+        if (g_expFsToplevel && window->visibility() == QWindow::FullScreen) {
+            detachVideoForFullscreen(window);
+            if (g_videoDetached) return;
+        } else if (g_videoDetached) {
+            attachVideoAfterFullscreen(window);
+        }
         if (syncVideoGeometry(window, host))
             syncVideoCovers(window, host, sceneInsetFraction(window));
     };
@@ -1301,6 +1386,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
                                             host ? int(host->width()) : -1,
                                             host ? int(host->height()) : -1,
                                             window->contentItem() ? window->contentItem()->childItems().size() : -1));
+        // A source opening while the picture is a fullscreen popup (PUSHFPS_EXP_FS_TOPLEVEL):
+        // put it back first; the next frame detaches it again if fullscreen is still on.
+        if (g_videoDetached) attachVideoAfterFullscreen(window);
         // Parent first: a WS_CHILD window without a parent is not realized, so its
         // rect stays 0x0 and any SetWindowPos is discarded. Reparenting here, not
         // on a later timer tick, is what lets the geometry below take effect.

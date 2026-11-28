@@ -117,7 +117,12 @@ public:
     // possible on the monitor, so Automatic presents like explicit Vsync.
     // vrrSync() is what the last configurePresentation applied.
     static bool vrrSyncWanted(const PresentationSettings& requested,const gfx::VrrState& vrr){
-        return requested.variableRefresh&&requested.display==DisplaySync::Automatic&&gfx::vrrLevel(vrr)>=3;
+        // Smooth frame pacing (PushQuickSetup.qml, QmlPlayerBridge.cpp 2.9.7 / 3.1.6) stores V-Sync
+        // plus a variable refresh request, so with it on this never held and the VRR presentation path
+        // was not used. Experiment (fork): PUSHFPS_EXP_VSYNC_VRR=1 also takes V-Sync + VRR as VRR sync.
+        static const bool vsyncVrr=[]{wchar_t value[4]{};const DWORD n=GetEnvironmentVariableW(L"PUSHFPS_EXP_VSYNC_VRR",value,4);return n==1&&value[0]==L'1';}();
+        const bool display=requested.display==DisplaySync::Automatic||(vsyncVrr&&requested.display==DisplaySync::Vsync);
+        return requested.variableRefresh&&display&&gfx::vrrLevel(vrr)>=3;
     }
     bool vrrSync()const{return vrrSync_;}
     diagnostics::GpuSample blitTiming(ID3D12Fence* f,uint64_t revision=0,uint64_t epoch=0){gpuTimer_.collect(presentationFence_?presentationFence_.Get():f);if((revision&&gpuTimer_.last().identity.settingsRevision!=revision)||(epoch&&gpuTimer_.last().identity.epoch!=epoch)){diagnostics::GpuSample pending;pending.state=diagnostics::SampleState::Pending;return pending;}return gpuTimer_.last().gpu[size_t(diagnostics::GpuStage::Blit)];}
