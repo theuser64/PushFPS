@@ -117,7 +117,7 @@ class QProcess;
 #include "veyra/ui/PushKbmCapture.h"
 // PushFPS (WASDsense): the controller straight to the PS5 over the LAN (bridge/PushNetpad.cpp).
 #include "veyra/remoteplay/PushNetpad.h"
-#include "veyra/ui/PushNetpadSender.h"
+#include "veyra/ui/PushNetpadLink.h"
 // PushFPS: the Discord status (bridge/PushDiscord.cpp).
 #include "veyra/ui/PushDiscordClient.h"
 #include <future>
@@ -577,7 +577,7 @@ struct QmlPlayerBridge::Impl {
     // One SDL pad reader shared by PS5 stream, PS5 手柄控制, PC and Xbox streaming.
     // Each user acquires it and only the last release stops it, so the timer of a
     // source that just ended never cuts off the pad the next source started using.
-    enum PadUser : unsigned { PadPs5 = 1, PadPs5Control = 2, PadMoonlight = 4, PadXbox = 8, PadNetpad = 16 };
+    enum PadUser : unsigned { PadPs5 = 1, PadPs5Control = 2, PadMoonlight = 4, PadXbox = 8 };
     unsigned padUsers = 0;
     remoteplay::PadMissing padMissing;       // PushFPS: says once that a stream plays without a controller
     // PushFPS: the keyboard and mouse as a controller (bridge/PushKbm.cpp). kbmPad is the controller's last
@@ -586,44 +586,13 @@ struct QmlPlayerBridge::Impl {
     remoteplay::ControllerState kbmPad;
     enum class KbmTarget { None, Ps5, Ps5Control, Xbox, Net } kbmTarget = KbmTarget::None;
     // WASDsense (bridge/PushNetpad.cpp): while a local picture plays and "Control the PS5 over the
-    // network" is on, the pad (and the keyboard and mouse) are read every 2 ms and each changed state
-    // goes to the PS5 as a UDP datagram at once; netpadState is what pushNetpad() answers.
-    QTimer* netpadTimer = nullptr;
-    ui::PushNetpadSender netpadSocket;
-    remoteplay::netpad::Pacer netpadPacer;
-    std::uint32_t netpadSeq = 0, netpadSession = 0;
-    remoteplay::netpad::Key netpadKey;          // read when the link opens
-    std::int64_t netpadAckAskedUs = 0;          // the last packet that asked for an ack
-    std::chrono::steady_clock::time_point netpadAckAt{};   // the last ack heard
-    std::optional<remoteplay::netpad::Ack> netpadAck;
-    remoteplay::netpad::RoundTrips netpadRtt;
-    std::uint64_t netpadSent = 0, netpadFailed = 0;
+    // network" is on, the link's own thread (ui/PushNetpadLink.h) reads the pad every 1 ms and sends every
+    // changed state to the PS5 at once; the keyboard and mouse wake it the moment they change.
+    // netpadKbm: the keyboard and mouse serve the link (kbmTarget == Net), read on the link's thread.
+    ui::PushNetpadLink netpadLink;
+    std::atomic<bool> netpadKbm{false};
     std::string netpadError;
     QVariantMap netpadState;
-    // The PS5's acks waiting on the socket: the round trip and what the payload reports.
-    void netpadIn() {
-        std::uint8_t buf[128];
-        for (int i = 0; i < 16; ++i) {
-            const int n = netpadSocket.receive(buf, sizeof(buf));
-            if (n <= 0) return;
-            auto ack = remoteplay::netpad::decodeAck(buf, std::size_t(n), netpadKey);
-            if (!ack || ack->session != netpadSession) continue;
-            const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            netpadRtt.add(double(std::uint32_t(nowUs) - ack->senderUs) / 1000.0);
-            netpadAck = std::move(ack);
-            netpadAckAt = std::chrono::steady_clock::now();
-        }
-    }
-    void netpadOut(const remoteplay::ControllerState& state, bool force = false) {
-        if (!netpadSocket.isOpen()) return;
-        const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (!force && !netpadPacer.due(state, nowUs)) return;
-        const bool ask = nowUs - netpadAckAskedUs >= remoteplay::netpad::kAckEveryUs;
-        if (ask) netpadAckAskedUs = nowUs;
-        const auto packet = remoteplay::netpad::encode({netpadSession, ++netpadSeq, std::uint32_t(nowUs), ask}, state, netpadKey);
-        if (netpadSocket.send(packet.data(), packet.size())) ++netpadSent; else ++netpadFailed;
-        netpadPacer.sent(state, nowUs);
-    }
     std::chrono::steady_clock::time_point kbmMovedSent{};   // the last send of mouse movement alone
     // Switched on and no session takes them: why (remoteplay::kbm::kWaitingIds), shown and said when the
     // release key or a click on the picture asks for them; the session the "ready" notice was given for.
@@ -648,15 +617,18 @@ struct QmlPlayerBridge::Impl {
         return kbm->apply(pad, from == KbmTarget::Xbox ? remoteplay::kbm::Console::Xbox : remoteplay::kbm::Console::Ps5);
     }
     bool acquirePad(unsigned user) {
+        // WASDsense: SDL calls stay on one thread. The network link reads the pad on its own thread, so it
+        // ends before any session here takes the shared reader.
+        if (netpadLink.running()) netpadLink.stop();
         const bool ok = controller.start(); // no-op once initialized
         padUsers |= user;
-        controller.setFollowLastPressed((padUsers & (PadPs5Control | PadNetpad)) != 0);
+        controller.setFollowLastPressed((padUsers & PadPs5Control) != 0);
         return ok;
     }
     void releasePad(unsigned user) {
         padUsers &= ~user;
         if (!padUsers) controller.stop();
-        else controller.setFollowLastPressed((padUsers & (PadPs5Control | PadNetpad)) != 0);
+        else controller.setFollowLastPressed((padUsers & PadPs5Control) != 0);
     }
 #endif
     std::jthread ps5Worker;                  // last: joined before what it touches

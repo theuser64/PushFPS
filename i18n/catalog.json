@@ -10567,6 +10567,24 @@
    "ru": "{} GPU перезагрузить {} время(ы); экспортировать в {} части и соединить без повторного кодирования"
   },
   {
+   "zh": "“用远程游玩控制 PS5”正在读取手柄。两者共用电脑上的手柄，请先关掉它，网络控制会自动开始",
+   "src": "qml/CaptureSourceDialog.qml",
+   "zh-TW": "「用遠程遊玩控制 PS5」正在讀取手把。兩者共用電腦上的手把，請先關掉它，網路控制會自動開始",
+   "en": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "ja": "「リモートプレイで PS5 を操作」がコントローラーを読んでいます。どちらもこの PC のコントローラーを使うため、そちらをオフにするとネットワーク操作が自動で始まります",
+   "ko": "「리모트 플레이로 PS5 제어」가 컨트롤러를 읽고 있습니다. 둘 다 이 PC의 컨트롤러를 쓰므로 그것을 끄면 네트워크 제어가 자동으로 시작됩니다",
+   "nl": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "de": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "es": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "fr": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "it": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "pt-BR": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "tr": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "ar": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "pl": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself",
+   "ru": "“Control the PS5 through Remote Play” is reading the controller. Both use the controller on this PC: turn that off and network control starts by itself"
+  },
+  {
    "zh": "“获取 Account ID”会打开 PS5 串流窗口，并在索尼自己的页面登录后替你填入 Account ID。",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "「取得 Account ID」會開啟 PS5 串流視窗，在索尼自己的頁面登入後替你填入 Account ID。",
@@ -62049,6 +62067,24 @@
    "ar": "موقوتة في انتظار إطلاق نص الناتج",
    "pl": "Wyznaczone czekanie na wypuszczenie tekstury wyjściowej",
    "ru": "Время ожидания выхода выходной текстуры"
+  },
+  {
+   "zh": "等待远程游玩控制关闭",
+   "src": "qml/CaptureSourceDialog.qml",
+   "zh-TW": "等待遠程遊玩控制關閉",
+   "en": "Waiting for Remote Play control to end",
+   "ja": "リモートプレイ操作の終了待ち",
+   "ko": "리모트 플레이 제어 종료 대기",
+   "nl": "Waiting for Remote Play control to end",
+   "de": "Waiting for Remote Play control to end",
+   "es": "Waiting for Remote Play control to end",
+   "fr": "Waiting for Remote Play control to end",
+   "it": "Waiting for Remote Play control to end",
+   "pt-BR": "Waiting for Remote Play control to end",
+   "tr": "Waiting for Remote Play control to end",
+   "ar": "Waiting for Remote Play control to end",
+   "pl": "Waiting for Remote Play control to end",
+   "ru": "Waiting for Remote Play control to end"
   },
   {
    "zh": "等线",

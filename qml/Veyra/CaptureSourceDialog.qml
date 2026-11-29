@@ -58,6 +58,7 @@ DialogLayer {
         switch (np.state) {
         case "sending": return np.padLive === true ? qsTr("已连接") : np.padPending === true ? qsTr("正在建立手柄") : qsTr("发送中")
         case "noanswer": return qsTr("PS5 无回应")
+        case "busy": return qsTr("等待远程游玩控制关闭")
         case "waiting": return qsTr("等待画面")
         case "nohost": return qsTr("未填地址")
         case "failed": return qsTr("连接失败")
@@ -698,9 +699,10 @@ DialogLayer {
     }
     DialogNote {
         objectName: "capture-netpad-note"
-        visible: captureDialog.npOn && (captureDialog.np.state === "sending" || captureDialog.np.state === "noanswer")
+        visible: captureDialog.npOn && (captureDialog.np.state === "sending" || captureDialog.np.state === "noanswer" || captureDialog.np.state === "busy")
         text: {
             const n = captureDialog.np
+            if (n.state === "busy") return qsTr("“用远程游玩控制 PS5”正在读取手柄。两者共用电脑上的手柄，请先关掉它，网络控制会自动开始")
             let t = qsTr("正在发送到 %1 · 已发送 %2 个数据包").arg(n.address || "").arg(n.sent || 0)
             if ((n.failed || 0) > 0) t += qsTr(" · 失败 %1").arg(n.failed)
             if ((n.pad || "").length > 0) t += " · " + n.pad

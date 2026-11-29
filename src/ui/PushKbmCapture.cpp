@@ -36,9 +36,8 @@ std::int64_t PushKbmCapture::nowUs() {
 
 void PushKbmCapture::setSettings(const kbm::Settings& settings) {
     const bool wasOn = mixer_.settings().on;
-    mixer_.configure(settings);
     // A changed map must not leave something held that no key lets go of any more.
-    mixer_.clear();
+    { std::lock_guard lock(mixerLock_); mixer_.configure(settings); mixer_.clear(); }
     if (captured_) emit input();
     if (wasOn && !mixer_.settings().on && captured_) capture(false);
 }
@@ -58,7 +57,7 @@ bool PushKbmCapture::capture(bool on) {
             veyra::log::warn("kbm", "RegisterRawInputDevices failed; mouse and keyboard not taken");
             return false;
         }
-        mixer_.clear();
+        { std::lock_guard lock(mixerLock_); mixer_.clear(); }
         wheelRest_ = 0;
         captured_ = true;
         clipToWindow();
@@ -72,7 +71,7 @@ bool PushKbmCapture::capture(bool on) {
         ClipCursor(nullptr);
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         holdShortcutKeys(false);
-        mixer_.clear();
+        { std::lock_guard lock(mixerLock_); mixer_.clear(); }
         veyra::log::info("kbm", "released");
     }
     emit capturedChanged(captured_);
@@ -81,6 +80,9 @@ bool PushKbmCapture::capture(bool on) {
 }
 
 remoteplay::ControllerState PushKbmCapture::apply(const remoteplay::ControllerState& pad, kbm::Console console) {
+    // WASDsense: called on the network link's thread too; the input handlers below change the mixer on the
+    // interface thread, so both sides take mixerLock_.
+    std::lock_guard lock(mixerLock_);
     const std::int64_t now = nowUs();
     remoteplay::ControllerState out = captured_ ? mixer_.apply(pad, now, console) : pad;
     if (probe_.active(now)) {
@@ -232,7 +234,7 @@ bool PushKbmCapture::keyMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     // A function key no control has stays PushFPS's (screenshot, record, replay, the readout).
     if (kbm::isFunctionKey(code) && !mixer_.bound(code)) return false;
     if (!repeat) {
-        mixer_.press(code, down);
+        { std::lock_guard lock(mixerLock_); mixer_.press(code, down); }
         if (mixer_.bound(code)) emit input();
     }
     return true;
@@ -295,7 +297,7 @@ bool PushKbmCapture::nativeEventFilter(const QByteArray& eventType, void* messag
             const auto* raw = reinterpret_cast<const RAWINPUT*>(buffer);
             if (raw->header.dwType == RIM_TYPEMOUSE && (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 &&
                 (raw->data.mouse.lLastX != 0 || raw->data.mouse.lLastY != 0)) {
-                mixer_.move(int(raw->data.mouse.lLastX), int(raw->data.mouse.lLastY), nowUs());
+                { std::lock_guard lock(mixerLock_); mixer_.move(int(raw->data.mouse.lLastX), int(raw->data.mouse.lLastY), nowUs()); }
                 emit moved();
             }
         }
@@ -345,7 +347,7 @@ bool PushKbmCapture::nativeEventFilter(const QByteArray& eventType, void* messag
         case WM_XBUTTONUP: down = false; [[fallthrough]];
         default: code = GET_XBUTTON_WPARAM(msg->wParam) == XBUTTON1 ? kbm::kMouseX1 : kbm::kMouseX2; break;
         }
-        mixer_.press(code, down);
+        { std::lock_guard lock(mixerLock_); mixer_.press(code, down); }
         if (mixer_.bound(code)) emit input();
         if (result) *result = (m == WM_XBUTTONDOWN || m == WM_XBUTTONUP || m == WM_XBUTTONDBLCLK) ? TRUE : 0;
         return true;
@@ -357,7 +359,7 @@ bool PushKbmCapture::nativeEventFilter(const QByteArray& eventType, void* messag
             wheelRest_ += delta;
             const int notches = wheelRest_ / WHEEL_DELTA;
             wheelRest_ -= notches * WHEEL_DELTA;
-            if (notches != 0) { mixer_.wheel(notches); emit input(); }
+            if (notches != 0) { { std::lock_guard lock(mixerLock_); mixer_.wheel(notches); } emit input(); }
         }
         if (result) *result = 0;
         return true;

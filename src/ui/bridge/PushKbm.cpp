@@ -113,7 +113,7 @@ void QmlPlayerBridge::tickKbm() {
     using T = Impl::KbmTarget;
     T target = T::None;
     if (s.remotePlay && s.running && !s.failed && i.controllerTimer && i.controllerTimer->isActive()) target = T::Ps5;
-    else if (i.netpadTimer && i.netpadTimer->isActive() && i.netpadSocket.isOpen()) target = T::Net;   // WASDsense
+    else if (i.netpadLink.running()) target = T::Net;   // WASDsense
     else if (!s.remotePlay && i.ps5ControlTimer && i.ps5ControlTimer->isActive() &&
              i.ps5ControlState.value(QStringLiteral("state")).toString() == QLatin1String("connected")) target = T::Ps5Control;
 #ifdef VEYRA_ENABLE_XBOX
@@ -125,6 +125,7 @@ void QmlPlayerBridge::tickKbm() {
         i.kbmTarget = target;
         veyra::log::info("kbm", std::format("target={}", int(target)));
     }
+    i.netpadKbm.store(target == T::Net);   // WASDsense: read on the link's thread
     const bool on = i.kbm->settings().on;
     i.kbm->setAvailable(target != T::None && on);
     // The dead zone finder: given up past its maximum, or the session it pushed went away.
@@ -253,7 +254,7 @@ void QmlPlayerBridge::kbmSend(bool movement) {
     switch (i.kbmTarget) {
     case T::Ps5:
     case T::Ps5Control: i.engine.remotePlayController(i.kbm->apply(pad, kbm::Console::Ps5)); break;
-    case T::Net: i.netpadOut(i.kbm->apply(pad, kbm::Console::Ps5)); break;   // WASDsense: paced in netpadOut
+    case T::Net: i.netpadLink.wake(); break;   // WASDsense: the link's thread reads and sends it at once
     case T::Xbox:
 #ifdef VEYRA_ENABLE_XBOX
         i.engine.xboxController(i.kbm->apply(pad, kbm::Console::Xbox));

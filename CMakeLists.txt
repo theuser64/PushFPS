@@ -1631,6 +1631,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/PushKbmCapture.cpp include/veyra/ui/PushKbmCapture.h
     # WASDsense: the controller straight to the PS5 over the LAN (remoteplay/PushNetpad.h has the packet).
     src/ui/PushNetpadSender.cpp include/veyra/ui/PushNetpadSender.h include/veyra/remoteplay/PushNetpad.h
+    src/ui/PushNetpadLink.cpp include/veyra/ui/PushNetpadLink.h
     # PushFPS: the Discord status (ui/PushDiscordPresence.h decides, PushDiscordClient carries it to Discord).
     src/ui/PushDiscordClient.cpp include/veyra/ui/PushDiscordClient.h include/veyra/ui/PushDiscordPresence.h
     include/veyra/ui/QmlPlayerBridge.h include/veyra/ui/ThumbnailProvider.h

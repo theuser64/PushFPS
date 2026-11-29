@@ -7,7 +7,6 @@
 #include "../QmlPlayerBridge_p.h"
 
 #include <format>
-#include <random>
 
 #include "veyra/Log.h"
 
@@ -15,11 +14,6 @@ namespace veyra::ui {
 
 namespace netpad = remoteplay::netpad;
 
-namespace {
-// Read every 2 ms: the pad's own changes go at once; the keyboard and mouse do not wait for this at all
-// (they are sent from their input events, kbmSend).
-constexpr int kPollMs = 2;
-} // namespace
 
 QVariantMap QmlPlayerBridge::pushNetpad() const {
     const auto& i = *impl_;
@@ -69,14 +63,10 @@ void QmlPlayerBridge::pushNetpadSet(const QString& key, const QVariant& value) {
 void QmlPlayerBridge::stopNetpad() {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
-    if (!i.netpadTimer || !i.netpadTimer->isActive()) return;
-    // Let go of everything on the PS5 before going quiet (it would also after 300 ms on its own).
-    remoteplay::ControllerState released;
-    for (int n = 0; n < 3; ++n) i.netpadOut(released, true);
-    i.netpadTimer->stop();
-    i.releasePad(Impl::PadNetpad);
-    veyra::log::info("netpad", std::format("stop sent={} failed={}", i.netpadSent, i.netpadFailed));
-    i.netpadSocket.close();
+    if (!i.netpadLink.running()) return;
+    i.netpadKbm.store(false);
+    i.netpadLink.stop();   // three neutral packets, then the thread ends
+    veyra::log::info("netpad", "stop");
 #endif
 }
 
@@ -92,13 +82,23 @@ void QmlPlayerBridge::tickNetpad() {
                               && !s.xboxActive
 #endif
         ;
-    const bool want = enabled && !host.isEmpty() && localPicture;
-    const bool running = i.netpadTimer && i.netpadTimer->isActive();
-    if (!want && running) stopNetpad();
+    // Another session reads the shared pad (PS5 Remote Play control of the capture card): SDL calls stay on
+    // one thread, so the link waits for it to end.
+    const bool padBusy = i.padUsers != 0;
+    const bool want = enabled && !host.isEmpty() && localPicture && !padBusy;
+    bool running = i.netpadLink.running();
+    if (!want && running) { stopNetpad(); running = false; }
     if (want && !running) {
         const int port = i.prefInt("ps5NetpadPort", netpad::kDefaultPort);
+        const auto key = netpad::parseKey(i.prefString("ps5NetpadKey").toStdString()).value_or(netpad::Key{});
+        // Called on the link's thread: the keyboard and mouse only while they serve it (PushKbmCapture locks).
+        // Impl itself, not impl_: the link (declared after kbm) is stopped while Impl is torn down.
+        auto mix = [ip = impl_.get()](const remoteplay::ControllerState& pad) {
+            if (ip->kbm && ip->netpadKbm.load()) return ip->kbm->apply(pad, remoteplay::kbm::Console::Ps5);
+            return pad;
+        };
         std::string error;
-        if (!i.netpadSocket.open(host.toStdString(), std::uint16_t(port), error)) {
+        if (!i.netpadLink.start(host.toStdString(), std::uint16_t(port), key, std::move(mix), error)) {
             if (i.netpadError != error) {
                 i.netpadError = error;
                 veyra::log::warn("netpad", std::format("open {}:{} failed: {}", host.toStdString(), port, error));
@@ -106,52 +106,35 @@ void QmlPlayerBridge::tickNetpad() {
             }
         } else {
             i.netpadError.clear();
-            i.netpadKey = netpad::parseKey(i.prefString("ps5NetpadKey").toStdString()).value_or(netpad::Key{});
-            // A new session each time: the PS5 lets it take over at once after the old one's neutral end.
-            i.netpadSession = std::random_device{}();
-            i.netpadSeq = 0;
-            i.netpadAck.reset();
-            i.netpadRtt.clear();
-            i.netpadAckAt = std::chrono::steady_clock::now();
-            i.netpadAckAskedUs = 0;
-            i.netpadPacer.reset();
-            i.netpadSent = i.netpadFailed = 0;
-            if (!i.acquirePad(Impl::PadNetpad)) veyra::log::warn("netpad", "SDL gamepad initialization failed");
-            if (!i.netpadTimer) {
-                i.netpadTimer = new QTimer(this);
-                i.netpadTimer->setTimerType(Qt::PreciseTimer);
-                connect(i.netpadTimer, &QTimer::timeout, this, [this] {
-                    auto& j = *impl_;
-                    const bool focused = QGuiApplication::focusWindow() != nullptr || j.prefBool("ps5NetpadBackground", false);
-                    j.netpadIn();
-                    j.netpadOut(j.kbmMix(j.controller.poll(focused), Impl::KbmTarget::Net));
-                });
-            }
-            i.netpadTimer->start(kPollMs);
-            veyra::log::info("netpad", std::format("start {} session={:08x} key={}", i.netpadSocket.address(), i.netpadSession,
-                                                   (i.netpadKey.k0 | i.netpadKey.k1) ? "set" : "none"));
-            emit notice(tr("网络控制 PS5：正在发送到 %1").arg(QString::fromStdString(i.netpadSocket.address())), false);
+            const auto st = i.netpadLink.status();
+            veyra::log::info("netpad", std::format("start {} session={:08x} key={}", st.address, st.session,
+                                                   (key.k0 | key.k1) ? "set" : "none"));
+            emit notice(tr("网络控制 PS5：正在发送到 %1").arg(QString::fromStdString(st.address)), false);
         }
     }
+    // Focus is read here (the interface thread) and handed to the link.
+    i.netpadLink.setFocused(QGuiApplication::focusWindow() != nullptr || i.prefBool("ps5NetpadBackground", false));
+    const auto st = i.netpadLink.status();
     QVariantMap next;
-    const bool live = i.netpadTimer && i.netpadTimer->isActive();
+    const bool live = st.running;
     // Sending, and the PS5 answers (an ack in the last 1.5 s) or not (payload not running, another key,
     // or this PC not in its allow list).
-    const bool answers = live && i.netpadAck && std::chrono::steady_clock::now() - i.netpadAckAt < std::chrono::milliseconds(1500);
-    const bool silent = live && !answers && std::chrono::steady_clock::now() - i.netpadAckAt >= std::chrono::milliseconds(1500);
+    const bool answers = live && st.ack && st.ackAgeMs >= 0 && st.ackAgeMs < 1500;
+    const bool silent = live && !answers && st.sinceStartMs >= 1500;
     next[QStringLiteral("state")] = silent ? QStringLiteral("noanswer") : live ? QStringLiteral("sending")
                                   : !enabled ? QStringLiteral("off")
                                   : host.isEmpty() ? QStringLiteral("nohost")
                                   : !i.netpadError.empty() ? QStringLiteral("failed")
+                                  : padBusy && localPicture ? QStringLiteral("busy")
                                   : QStringLiteral("waiting");
-    next[QStringLiteral("address")] = QString::fromStdString(i.netpadSocket.address());
-    next[QStringLiteral("error")] = QString::fromStdString(i.netpadError.empty() ? i.netpadSocket.lastError() : i.netpadError);
-    next[QStringLiteral("sent")] = QVariant::fromValue<qulonglong>(i.netpadSent);
-    next[QStringLiteral("failed")] = QVariant::fromValue<qulonglong>(i.netpadFailed);
+    next[QStringLiteral("address")] = QString::fromStdString(st.address);
+    next[QStringLiteral("error")] = QString::fromStdString(i.netpadError.empty() ? st.error : i.netpadError);
+    next[QStringLiteral("sent")] = QVariant::fromValue<qulonglong>(st.sent);
+    next[QStringLiteral("failed")] = QVariant::fromValue<qulonglong>(st.failed);
     if (answers) {
-        const auto& a = *i.netpadAck;
-        next[QStringLiteral("rttMs")] = std::round(i.netpadRtt.median() * 100.0) / 100.0;
-        next[QStringLiteral("rttP95Ms")] = std::round(i.netpadRtt.p95() * 100.0) / 100.0;
+        const auto& a = *st.ack;
+        next[QStringLiteral("rttMs")] = std::round(st.rttMs * 100.0) / 100.0;
+        next[QStringLiteral("rttP95Ms")] = std::round(st.rttP95Ms * 100.0) / 100.0;
         next[QStringLiteral("insertUs")] = int(a.recvToInsertUs);
         next[QStringLiteral("padLive")] = (a.state & netpad::kAckLive) != 0;
         next[QStringLiteral("padPending")] = (a.state & netpad::kAckPending) != 0;
@@ -161,8 +144,7 @@ void QmlPlayerBridge::tickNetpad() {
         next[QStringLiteral("title")] = QString::fromStdString(a.title);
         next[QStringLiteral("insertResult")] = QStringLiteral("0x%1").arg(quint32(a.insertResult), 8, 16, QLatin1Char('0'));
     }
-    const auto pad = i.controller.capabilities();
-    next[QStringLiteral("pad")] = live && pad.connected ? QString::fromStdString(pad.name) : QString();
+    next[QStringLiteral("pad")] = live ? QString::fromStdString(st.pad) : QString();
     if (next != i.netpadState) {
         // The counters change all the time: the interface hears of them about once a second.
         bool onlyCounters = true;
@@ -171,7 +153,7 @@ void QmlPlayerBridge::tickNetpad() {
         const QString was = i.netpadState.value(QStringLiteral("state")).toString();
         const QString is = next.value(QStringLiteral("state")).toString();
         if (is != was && is == QLatin1String("noanswer")) {
-            veyra::log::warn("netpad", std::format("no ack from {}", i.netpadSocket.address()));
+            veyra::log::warn("netpad", std::format("no ack from {}", st.address));
             emit notice(tr("网络控制 PS5：PS5 没有回应。WASDsense 载荷在运行吗？密钥一致吗？这台电脑在 allow 列表里吗？"), true);
         }
         if (is != was && is == QLatin1String("sending") && was == QLatin1String("noanswer"))
