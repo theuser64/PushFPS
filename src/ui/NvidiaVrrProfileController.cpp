@@ -11,6 +11,8 @@
 #include <QLockFile>
 #include <QSaveFile>
 #include <QThread>
+#include <QTimer>
+#include <string>
 #include <memory>
 #include <optional>
 
@@ -103,6 +105,11 @@ QString NvidiaVrrProfileController::detail() const {
     return tr("仅为当前软件路径配置窗口和全屏 G-SYNC，可恢复原设置；显示器和驱动的 G-SYNC 总开关仍需开启。");
 }
 void NvidiaVrrProfileController::check() { run(Operation::Check); }
+void NvidiaVrrProfileController::ensureConfigured() {
+    if (busy_) return;
+    ensurePending_ = true;
+    run(Operation::Check);
+}
 void NvidiaVrrProfileController::repair() { if (canRepair()) run(Operation::Repair); }
 void NvidiaVrrProfileController::restore() { if (canRestore()) run(Operation::Restore); }
 void NvidiaVrrProfileController::run(Operation operation) {
@@ -167,6 +174,12 @@ void NvidiaVrrProfileController::run(Operation operation) {
             + " error=" + std::to_string(int(error_)) + " changed=" + std::to_string(result->mutation.changed));
         if (operation != Operation::Check) emit notice(summary() + QStringLiteral("。") + detail(),
             error_ != gfx::VrrProfileError::None || storageError_ || backupConflict_);
+        if (operation == Operation::Check && ensurePending_) {
+            ensurePending_ = false;
+            const bool configured = readable_ && state_.configured();
+            log::info("vrr-profile", std::string("start check: ") + (configured ? "configured" : canRepair() ? "repairing" : "left as it is"));
+            if (!configured && canRepair()) QTimer::singleShot(0, this, [this] { run(Operation::Repair); });
+        }
     });
     // Value copies only; destroying the controller cancels its completion
     // callback without waiting for a vendor call at shutdown.

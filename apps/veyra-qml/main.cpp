@@ -110,7 +110,10 @@ void syncVideoCursor(bool hidden) {
         hidden, overVideo, overVideo, known, known && (cursor.flags & CURSOR_SHOWING) != 0));
 }
 enum class VideoProbeMode { Normal, Hidden, NoRegion, CoversOnly };
-VideoProbeMode g_videoProbe = VideoProbeMode::Normal;
+// WASDsense build: no-region by default (the "buttery" setup of 2026-11-28): no holes are cut in the
+// picture window, so G-SYNC stays active in fullscreen; PushFPS's own menus then draw behind a live
+// picture. `--video-probe normal` brings the holes back.
+VideoProbeMode g_videoProbe = VideoProbeMode::NoRegion;
 bool g_videoHiddenByProbe = false;
 // Set while a new source is opening: the window keeps the previous session's last
 // frame until the new one presents, so its region is emptied instead. A slow PS5
@@ -925,7 +928,8 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     //   --motion-probe <name>   dock | page | switch | seg | menu: start that motion, log its value per frame
     //   --exit-after <ms>       quit the app by itself after N ms, so a test run ends
     //                           through the engine's own teardown instead of a kill
-    //   --video-probe <normal|hidden|no-region|covers-only>  native-window diagnosis
+    //   --video-probe <normal|hidden|no-region|covers-only>  native-window diagnosis (WASDsense default: no-region)
+    //   --no-gsync-profile      WASDsense: do not set up the NVIDIA G-SYNC profile for this executable at start
     const QStringList args = QCoreApplication::arguments();
     QString openPath;
     QVariantMap testOptions;

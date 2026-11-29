@@ -75,6 +75,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     nvidiaVrrProfile_ = vrrProfile;
     connect(vrrProfile, &NvidiaVrrProfileController::notice, this, &QmlPlayerBridge::notice);
     connect(this, &QmlPlayerBridge::preferencesChanged, vrrProfile, &NvidiaVrrProfileController::changed);
+    // WASDsense: the G-SYNC profile for this executable, as the buttery setup had it (once, at start).
+    if (!QCoreApplication::arguments().contains(QStringLiteral("--no-gsync-profile"))) vrrProfile->ensureConfigured();
     auto* checker = new UpdateChecker(version(), this);
     updates_ = checker;
     connect(checker, &UpdateChecker::notice, this, &QmlPlayerBridge::notice);
