@@ -74851,6 +74851,24 @@
    "ru": "Был найден собственный звуковой ввод этой карты захвата, но соединение не имеет звука. У настроек захвата есть выбор одного касания для него"
   },
   {
+   "zh": "这是 PushFPS_WASDsense 版本：官方更新会把它换成普通 PushFPS，所以不检查。新版本从你的 fork 构建",
+   "src": "src/ui/UpdateChecker.cpp",
+   "zh-TW": "這是 PushFPS_WASDsense 版本：官方更新會把它換成一般 PushFPS，所以不檢查。新版本從你的 fork 建置",
+   "en": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "ja": "これは PushFPS_WASDsense ビルドです。公式アップデートは通常の PushFPS に置き換えてしまうため確認しません。新しい版はあなたの fork からビルドします",
+   "ko": "이것은 PushFPS_WASDsense 빌드입니다. 공식 업데이트는 일반 PushFPS로 바꿔 버리므로 확인하지 않습니다. 새 버전은 fork에서 빌드합니다",
+   "nl": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "de": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "es": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "fr": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "it": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "pt-BR": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "tr": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "ar": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "pl": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork",
+   "ru": "This is a PushFPS_WASDsense build: an official update would replace it with plain PushFPS, so it is not checked. New versions are built from your fork"
+  },
+  {
    "zh": "这是儿童账号，需要家长在家庭组里允许后才能使用。",
    "src": "src/xbox/Account.cpp",
    "zh-TW": "這是兒童帳號，需要家長在家庭組裡允許後才能使用。",

@@ -88,6 +88,8 @@ jobs:
           if ($tag -and $tag -notmatch '^v\d+\.\d+\.\d+$') { throw "release_tag must look like v2.1.5" }
           if ($tag) { $v = $tag.TrimStart('v') }
           elseif ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          # PushFPS_WASDsense: 4.5.8 with WASDsense, the buttery defaults and their fixes (the version says so).
+          elseif ($env:GITHUB_REF_NAME -eq 'PushFPS_WASDsense') { $v = "4.5.8-wasdsense.$env:GITHUB_RUN_NUMBER" }
           else { $v = "2.1.5-pushfps.$env:GITHUB_RUN_NUMBER" }
           "PUSHFPS_VERSION=$v" | Out-File -Append $env:GITHUB_ENV
           New-Item -ItemType Directory -Force $env:DEPS | Out-Null

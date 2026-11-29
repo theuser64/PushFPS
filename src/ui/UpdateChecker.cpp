@@ -69,6 +69,13 @@ void UpdateChecker::startAutomaticCheck() {
     });
 }
 void UpdateChecker::check(bool manual) {
+    // PushFPS_WASDsense: an official release installed into this folder would replace this build with a
+    // stock PushFPS (no WASDsense, no buttery defaults). Its new versions come from the fork instead.
+    if (currentVersion_.contains(QStringLiteral("-wasdsense"))) {
+        qInfo().noquote() << "[update-check-start] skipped: PushFPS_WASDsense build" << currentVersion_;
+        if (manual) emit notice(tr("这是 PushFPS_WASDsense 版本：官方更新会把它换成普通 PushFPS，所以不检查。新版本从你的 fork 构建"), false);
+        return;
+    }
     if (checking()) { manual_ = manual_ || manual; return; }
     manual_ = manual;
     body_.clear(); failure_.clear();
