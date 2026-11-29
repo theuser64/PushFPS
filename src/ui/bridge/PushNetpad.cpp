@@ -167,7 +167,7 @@ void QmlPlayerBridge::tickNetpad() {
         // The counters change all the time: the interface hears of them about once a second.
         bool onlyCounters = true;
         for (const char* k : {"state", "error", "pad", "padLive", "padPending", "padEvicted", "padHid", "title"})
-            onlyCounters = onlyCounters && next.value(QLatin1String(k)) == i.netpadState.value(QLatin1String(k));
+            onlyCounters = onlyCounters && next.value(QString::fromLatin1(k)) == i.netpadState.value(QString::fromLatin1(k));
         const QString was = i.netpadState.value(QStringLiteral("state")).toString();
         const QString is = next.value(QStringLiteral("state")).toString();
         if (is != was && is == QLatin1String("noanswer")) {
