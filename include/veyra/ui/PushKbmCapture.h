@@ -53,6 +53,13 @@ public:
     bool capture(bool on);
     // The state to send: the controller's, with the keyboard and mouse added while captured.
     remoteplay::ControllerState apply(const remoteplay::ControllerState& pad, remoteplay::kbm::Console console);
+    // WASDsense: the game's dead zone finder (remoteplay::kbm::DeadzoneProbe). While it runs, apply() pushes
+    // the right stick by it, captured or not. probeStop() answers the dead zone in percent (-1: not running).
+    void probeStart() { probe_.start(nowUs()); }
+    int probeStop() { return probe_.stop(nowUs()); }
+    void probeCancel() { probe_.cancel(); }
+    bool probing() { return probe_.active(nowUs()); }
+    int probePercent() const { return probe_.percent(nowUs()); }
 
     // The next key pressed answers for this control's input slot; control kControls asks for the release key.
     void listen(int control, int slot);
@@ -83,6 +90,7 @@ private:
     static std::int64_t nowUs();
 
     remoteplay::kbm::Mixer mixer_;
+    remoteplay::kbm::DeadzoneProbe probe_;
     HWND window_ = nullptr;
     HWND picture_ = nullptr;
     // The accessibility settings as they were before the capture switched their shortcuts off.

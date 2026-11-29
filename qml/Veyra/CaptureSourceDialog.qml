@@ -56,7 +56,8 @@ DialogLayer {
     readonly property bool npOn: np.available === true && np.enabled === true
     readonly property string npTag: {
         switch (np.state) {
-        case "sending": return qsTr("发送中")
+        case "sending": return np.padLive === true ? qsTr("已连接") : np.padPending === true ? qsTr("正在建立手柄") : qsTr("发送中")
+        case "noanswer": return qsTr("PS5 无回应")
         case "waiting": return qsTr("等待画面")
         case "nohost": return qsTr("未填地址")
         case "failed": return qsTr("连接失败")
@@ -638,7 +639,8 @@ DialogLayer {
                     visible: captureDialog.npOn
                     Layout.alignment: Qt.AlignVCenter
                     text: captureDialog.npTag
-                    kind: captureDialog.np.state === "sending" ? "ok" : captureDialog.np.state === "failed" || captureDialog.np.state === "nohost" ? "warn" : ""
+                    kind: captureDialog.np.state === "sending" && captureDialog.np.padLive === true ? "ok"
+                        : captureDialog.np.state === "failed" || captureDialog.np.state === "nohost" || captureDialog.np.state === "noanswer" ? "warn" : ""
                 }
                 VSwitch {
                     objectName: "capture-netpad"
@@ -674,7 +676,7 @@ DialogLayer {
         VRow {
             visible: captureDialog.npOn
             label: qsTr("密钥")
-            hint: qsTr("和 PS5 上 netpad.conf 的 key 一致；没设就留空")
+            hint: qsTr("和 PS5 上 netpad.conf 的 key 一致（最多 32 位十六进制），没设就留空。密钥只用来签名，不会在网络上传输")
             DialogTextField {
                 objectName: "capture-netpad-key"
                 implicitWidth: 170
@@ -696,10 +698,28 @@ DialogLayer {
     }
     DialogNote {
         objectName: "capture-netpad-note"
-        visible: captureDialog.npOn && captureDialog.np.state === "sending"
-        text: qsTr("正在发送到 %1 · 已发送 %2 个数据包").arg(captureDialog.np.address || "").arg(captureDialog.np.sent || 0)
-              + ((captureDialog.np.failed || 0) > 0 ? qsTr(" · 失败 %1").arg(captureDialog.np.failed) : "")
-              + ((captureDialog.np.pad || "").length > 0 ? " · " + captureDialog.np.pad : "")
+        visible: captureDialog.npOn && (captureDialog.np.state === "sending" || captureDialog.np.state === "noanswer")
+        text: {
+            const n = captureDialog.np
+            let t = qsTr("正在发送到 %1 · 已发送 %2 个数据包").arg(n.address || "").arg(n.sent || 0)
+            if ((n.failed || 0) > 0) t += qsTr(" · 失败 %1").arg(n.failed)
+            if ((n.pad || "").length > 0) t += " · " + n.pad
+            if (n.state === "noanswer") return t + "\n" + qsTr("PS5 没有回应：载荷没有运行、密钥不同，或这台电脑不在 allow 列表里")
+            if (n.rttMs !== undefined) {
+                t += "\n" + qsTr("往返 %1 ms（95%：%2 ms）· PS5 内插入 %3 µs").arg(n.rttMs).arg(n.rttP95Ms).arg(n.insertUs)
+                t += "\n" + (n.padLive === true ? qsTr("虚拟 DualSense 已连接") : n.padPending === true ? qsTr("正在建立虚拟 DualSense…") : qsTr("虚拟 DualSense 还没有建立"))
+                if (n.padHid === true) t += qsTr("（/dev/hid）")
+                if (n.padLive === true && n.padInserted !== true) t += qsTr(" · 插入失败 %1").arg(n.insertResult)
+                t += " · " + ((n.title || "").length > 0 ? qsTr("正在运行 %1").arg(n.title) : qsTr("主屏幕"))
+                if (n.padEvicted === true) t += "\n" + qsTr("PS5 上的真手柄已断开，游戏只读取第一个手柄")
+            }
+            return t
+        }
+    }
+    DialogNote {
+        objectName: "capture-netpad-dualsense"
+        visible: captureDialog.npOn
+        text: qsTr("想同时用 DualSense 和键鼠：把 DualSense 连到这台电脑（蓝牙或 USB）。PS5 上的游戏只读取第一个手柄，所以虚拟手柄建立后 WASDsense 会断开连在 PS5 上的真手柄；连在电脑上的 DualSense 会和键鼠一起发送，陀螺仪和触摸板也在内")
     }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {

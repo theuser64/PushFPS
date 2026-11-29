@@ -906,6 +906,9 @@ public:
     Q_INVOKABLE void pushKbmCapture(bool on);
     Q_INVOKABLE void pushKbmListen(int control, int slot);
     Q_INVOKABLE void pushKbmStopListening();
+    // WASDsense: find the game's dead zone (true starts, false = "the camera moved"; answered by
+    // pushKbmDeadzoneFound with the percent for "Stick start").
+    Q_INVOKABLE void pushKbmFindDeadzone(bool start);
     Q_INVOKABLE QString pushKbmInputName(int code) const;
     Q_INVOKABLE QVariantMap pushKbmPresetMap(const QString& id) const;
     Q_INVOKABLE QVariantMap pushKbmDefaults() const;
@@ -1725,6 +1728,7 @@ signals:
     void pushNetpadChanged();
     void pushDiscordChanged();
     void pushKbmBinding(int control, int slot, int code);
+    void pushKbmDeadzoneFound(int percent);
     void moonlightUiChanged();
     void imageBatchChanged();
     void audioDevicesChanged();

@@ -81,8 +81,15 @@ bool PushKbmCapture::capture(bool on) {
 }
 
 remoteplay::ControllerState PushKbmCapture::apply(const remoteplay::ControllerState& pad, kbm::Console console) {
-    if (!captured_) return pad;
-    return mixer_.apply(pad, nowUs(), console);
+    const std::int64_t now = nowUs();
+    remoteplay::ControllerState out = captured_ ? mixer_.apply(pad, now, console) : pad;
+    if (probe_.active(now)) {
+        // The finder owns the right stick: pushed right only, the rest of the state as it is.
+        out.inputActive = true;
+        out.rightX = kbm::axis(probe_.push(now));
+        out.rightY = 0;
+    }
+    return out;
 }
 
 void PushKbmCapture::listen(int control, int slot) {

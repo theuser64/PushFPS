@@ -20,6 +20,8 @@ public:
     bool open(const std::string& host, std::uint16_t port, std::string& error);
     // Never blocks; false if the datagram did not leave (the reason in lastError()).
     bool send(const std::uint8_t* data, std::size_t size);
+    // Never blocks: the size of one waiting datagram (the PS5's ack), 0 when none waits, -1 on an error.
+    int receive(std::uint8_t* data, std::size_t size);
     void close();
     bool isOpen() const { return socket_ != kInvalid; }
     const std::string& lastError() const { return lastError_; }

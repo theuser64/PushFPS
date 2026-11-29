@@ -231,6 +231,24 @@ int main() {
         check(named && kWaitingIds[0].empty(), "every reason has an id the interface knows, Ready has none");
     }
 
+    // ---- the game's dead zone (WASDsense) ----
+    {
+        DeadzoneProbe p;
+        check(!p.active(0) && p.push(0) == 0 && p.stop(0) == -1 && p.percent(0) == -1, "the probe is off until started");
+        p.start(1'000'000);
+        check(p.active(1'000'000) && p.push(1'000'000) == 0, "it starts in the middle");
+        const std::int64_t at12 = 1'000'000 + 12 * DeadzoneProbe::kPercentUs;
+        check(std::abs(p.push(at12) - 0.12) < 1e-9 && p.percent(at12) == 12, "1% of the stick every 400 ms");
+        check(p.stop(at12 + DeadzoneProbe::kReactionUs) == 12 && !p.active(at12), "the answer is the push a reaction time earlier");
+        p.start(0);
+        check(p.stop(100'000) == 0, "an answer before the reaction time is no dead zone");
+        p.start(0);
+        check(!p.active(51 * DeadzoneProbe::kPercentUs) && p.stop(51 * DeadzoneProbe::kPercentUs) == -1, "past the maximum it gives up by itself");
+        p.start(0);
+        p.cancel();
+        check(!p.active(1) && p.push(1) == 0, "cancelled");
+    }
+
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "ALL PASSED", failures);
     return failures ? 1 : 0;
 }

@@ -127,6 +127,12 @@ void QmlPlayerBridge::tickKbm() {
     }
     const bool on = i.kbm->settings().on;
     i.kbm->setAvailable(target != T::None && on);
+    // The dead zone finder: given up past its maximum, or the session it pushed went away.
+    if (i.kbmProbing && (target == T::None || !i.kbm->probing())) {
+        if (target == T::None) i.kbm->probeCancel();
+        i.kbmProbing = false;
+        emit notice(target == T::None ? tr("测量已停止：主机连接断开了") : tr("推到 50% 视角还没动：检查游戏是否在接收这个手柄"), true);
+    }
 
     // Nothing takes them: what is missing (said in the interface, and when they are asked for).
     kbm::Sources src;
@@ -199,6 +205,34 @@ void QmlPlayerBridge::kbmSayWaiting(bool fromClick) {
 #endif
 }
 
+void QmlPlayerBridge::pushKbmFindDeadzone(bool start) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    auto& i = *impl_;
+    if (!i.kbm) return;
+    if (start) {
+        if (i.kbmTarget == Impl::KbmTarget::None) {
+            emit notice(tr("先连接主机（PS5 串流、网络控制 PS5 或 Xbox 串流），再测量游戏的摇杆死区"), true);
+            return;
+        }
+        i.kbm->probeStart();
+        i.kbmProbing = true;
+        veyra::log::info("kbm", "dead zone finder start");
+        emit notice(tr("右摇杆正在慢慢向右推：在游戏里站定，视角一开始转动就点“动了”"), false);
+    } else {
+        const int percent = i.kbm->probeStop();
+        i.kbmProbing = false;
+        veyra::log::info("kbm", std::format("dead zone finder stop percent={}", percent));
+        if (percent >= 0) {
+            emit pushKbmDeadzoneFound(percent);
+            emit notice(tr("游戏的摇杆死区约为 %1%，已设为“摇杆起点”").arg(percent), false);
+        }
+    }
+    refreshKbmState();
+#else
+    (void)start;
+#endif
+}
+
 void QmlPlayerBridge::kbmSend(bool movement) {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
@@ -252,6 +286,7 @@ void QmlPlayerBridge::refreshKbmState() {
     next[QStringLiteral("waitingText")] = waiting ? kbmWaitingText() : QString();
     next[QStringLiteral("listenControl")] = have ? i.kbm->listeningControl() : -1;
     next[QStringLiteral("listenSlot")] = have ? i.kbm->listeningSlot() : -1;
+    next[QStringLiteral("probe")] = have && i.kbmProbing ? i.kbm->probePercent() : -1;
 #else
     next[QStringLiteral("built")] = false;
     next[QStringLiteral("on")] = false;
@@ -263,6 +298,7 @@ void QmlPlayerBridge::refreshKbmState() {
     next[QStringLiteral("waitingText")] = QString();
     next[QStringLiteral("listenControl")] = -1;
     next[QStringLiteral("listenSlot")] = -1;
+    next[QStringLiteral("probe")] = -1;
 #endif
     if (next == impl_->kbmState) return;
     impl_->kbmState = next;

@@ -243,6 +243,38 @@ private:
     bool haveInterval_ = false;
 };
 
+// ---- the game's own dead zone ---------------------------------------------------------------------------
+// WASDsense: finds where the game starts to turn the camera. The right stick is pushed right from the
+// middle, slowly and evenly (1% every 400 ms, up to the dead zone setting's maximum); the player says when
+// the camera starts to move, and the push of a reaction time earlier is the answer, ready for "Stick start".
+class DeadzoneProbe {
+public:
+    static constexpr std::int64_t kPercentUs = 400'000;   // 1% of the stick per 400 ms
+    static constexpr std::int64_t kReactionUs = 300'000;  // taken off the moment the player answers
+
+    void start(std::int64_t nowUs) { startUs_ = nowUs; active_ = true; }
+    void cancel() { active_ = false; }
+    // Running (it ends by itself past the maximum: then nothing was seen).
+    bool active(std::int64_t nowUs) {
+        if (active_ && percentAt(nowUs) > double(kDeadzoneMax)) active_ = false;
+        return active_;
+    }
+    // The push now, 0..1 of the stick.
+    double push(std::int64_t nowUs) const { return active_ ? std::clamp(percentAt(nowUs), 0.0, double(kDeadzoneMax)) / 100.0 : 0.0; }
+    int percent(std::int64_t nowUs) const { return active_ ? int(std::clamp(percentAt(nowUs), 0.0, double(kDeadzoneMax))) : -1; }
+    // The camera moved: the dead zone in percent, or -1 when it was not running.
+    int stop(std::int64_t nowUs) {
+        if (!active_) return -1;
+        active_ = false;
+        return std::clamp(int(std::floor(percentAt(nowUs - kReactionUs))), kDeadzoneMin, kDeadzoneMax);
+    }
+
+private:
+    double percentAt(std::int64_t t) const { return double(t - startUs_) / double(kPercentUs); }
+    std::int64_t startUs_ = 0;
+    bool active_ = false;
+};
+
 // ---- where the hidden cursor is held while captured ---------------------------------------------------
 // Screen pixels, right and bottom exclusive (as Windows' RECT). The cursor is held on one pixel in the
 // middle of the picture, or of the window when the picture has no usable place: nothing floating over

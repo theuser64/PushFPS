@@ -591,16 +591,36 @@ struct QmlPlayerBridge::Impl {
     QTimer* netpadTimer = nullptr;
     ui::PushNetpadSender netpadSocket;
     remoteplay::netpad::Pacer netpadPacer;
-    std::uint32_t netpadSeq = 0;
-    std::uint64_t netpadKey = 0;              // read when the link opens
+    std::uint32_t netpadSeq = 0, netpadSession = 0;
+    remoteplay::netpad::Key netpadKey;          // read when the link opens
+    std::int64_t netpadAckAskedUs = 0;          // the last packet that asked for an ack
+    std::chrono::steady_clock::time_point netpadAckAt{};   // the last ack heard
+    std::optional<remoteplay::netpad::Ack> netpadAck;
+    remoteplay::netpad::RoundTrips netpadRtt;
     std::uint64_t netpadSent = 0, netpadFailed = 0;
     std::string netpadError;
     QVariantMap netpadState;
+    // The PS5's acks waiting on the socket: the round trip and what the payload reports.
+    void netpadIn() {
+        std::uint8_t buf[128];
+        for (int i = 0; i < 16; ++i) {
+            const int n = netpadSocket.receive(buf, sizeof(buf));
+            if (n <= 0) return;
+            auto ack = remoteplay::netpad::decodeAck(buf, std::size_t(n), netpadKey);
+            if (!ack || ack->session != netpadSession) continue;
+            const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            netpadRtt.add(double(std::uint32_t(nowUs) - ack->senderUs) / 1000.0);
+            netpadAck = std::move(ack);
+            netpadAckAt = std::chrono::steady_clock::now();
+        }
+    }
     void netpadOut(const remoteplay::ControllerState& state, bool force = false) {
         if (!netpadSocket.isOpen()) return;
         const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (!force && !netpadPacer.due(state, nowUs)) return;
-        const auto packet = remoteplay::netpad::encode(++netpadSeq, state, netpadKey);
+        const bool ask = nowUs - netpadAckAskedUs >= remoteplay::netpad::kAckEveryUs;
+        if (ask) netpadAckAskedUs = nowUs;
+        const auto packet = remoteplay::netpad::encode({netpadSession, ++netpadSeq, std::uint32_t(nowUs), ask}, state, netpadKey);
         if (netpadSocket.send(packet.data(), packet.size())) ++netpadSent; else ++netpadFailed;
         netpadPacer.sent(state, nowUs);
     }
@@ -609,6 +629,7 @@ struct QmlPlayerBridge::Impl {
     // release key or a click on the picture asks for them; the session the "ready" notice was given for.
     remoteplay::kbm::Waiting kbmWaiting = remoteplay::kbm::Waiting::NoSource;
     KbmTarget kbmReadyNoticed = KbmTarget::None;
+    bool kbmProbing = false;                  // WASDsense: the dead zone finder ran at the last tick
     std::chrono::steady_clock::time_point kbmWaitNoticeAt{};
     // PushFPS: the Discord status (bridge/PushDiscord.cpp). The connection exists while the switch is on;
     // discordState is what pushDiscord() answers. The picture's start time is kept per source, and the game

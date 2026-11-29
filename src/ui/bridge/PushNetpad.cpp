@@ -7,6 +7,7 @@
 #include "../QmlPlayerBridge_p.h"
 
 #include <format>
+#include <random>
 
 #include "veyra/Log.h"
 
@@ -53,7 +54,7 @@ void QmlPlayerBridge::pushNetpadSet(const QString& key, const QVariant& value) {
         v = port;
     } else if (key == QLatin1String("key")) {
         const QString text = value.toString().trimmed();
-        if (!netpad::parseKey(text.toStdString())) { emit notice(tr("密钥是最多 16 位的十六进制数（0-9、a-f），也可以留空"), true); emit pushNetpadChanged(); return; }
+        if (!netpad::parseKey(text.toStdString())) { emit notice(tr("密钥是最多 32 位的十六进制数（0-9、a-f），也可以留空"), true); emit pushNetpadChanged(); return; }
         v = text;
     } else v = value.toString().trimmed();
     const auto previous = i.prefs;
@@ -105,7 +106,14 @@ void QmlPlayerBridge::tickNetpad() {
             }
         } else {
             i.netpadError.clear();
-            i.netpadKey = netpad::parseKey(i.prefString("ps5NetpadKey").toStdString()).value_or(0);
+            i.netpadKey = netpad::parseKey(i.prefString("ps5NetpadKey").toStdString()).value_or(netpad::Key{});
+            // A new session each time: the PS5 lets it take over at once after the old one's neutral end.
+            i.netpadSession = std::random_device{}();
+            i.netpadSeq = 0;
+            i.netpadAck.reset();
+            i.netpadRtt.clear();
+            i.netpadAckAt = std::chrono::steady_clock::now();
+            i.netpadAckAskedUs = 0;
             i.netpadPacer.reset();
             i.netpadSent = i.netpadFailed = 0;
             if (!i.acquirePad(Impl::PadNetpad)) veyra::log::warn("netpad", "SDL gamepad initialization failed");
@@ -115,17 +123,23 @@ void QmlPlayerBridge::tickNetpad() {
                 connect(i.netpadTimer, &QTimer::timeout, this, [this] {
                     auto& j = *impl_;
                     const bool focused = QGuiApplication::focusWindow() != nullptr || j.prefBool("ps5NetpadBackground", false);
+                    j.netpadIn();
                     j.netpadOut(j.kbmMix(j.controller.poll(focused), Impl::KbmTarget::Net));
                 });
             }
             i.netpadTimer->start(kPollMs);
-            veyra::log::info("netpad", std::format("start {} key={}", i.netpadSocket.address(), i.netpadKey ? "set" : "none"));
+            veyra::log::info("netpad", std::format("start {} session={:08x} key={}", i.netpadSocket.address(), i.netpadSession,
+                                                   (i.netpadKey.k0 | i.netpadKey.k1) ? "set" : "none"));
             emit notice(tr("网络控制 PS5：正在发送到 %1").arg(QString::fromStdString(i.netpadSocket.address())), false);
         }
     }
     QVariantMap next;
     const bool live = i.netpadTimer && i.netpadTimer->isActive();
-    next[QStringLiteral("state")] = live ? QStringLiteral("sending")
+    // Sending, and the PS5 answers (an ack in the last 1.5 s) or not (payload not running, another key,
+    // or this PC not in its allow list).
+    const bool answers = live && i.netpadAck && std::chrono::steady_clock::now() - i.netpadAckAt < std::chrono::milliseconds(1500);
+    const bool silent = live && !answers && std::chrono::steady_clock::now() - i.netpadAckAt >= std::chrono::milliseconds(1500);
+    next[QStringLiteral("state")] = silent ? QStringLiteral("noanswer") : live ? QStringLiteral("sending")
                                   : !enabled ? QStringLiteral("off")
                                   : host.isEmpty() ? QStringLiteral("nohost")
                                   : !i.netpadError.empty() ? QStringLiteral("failed")
@@ -134,13 +148,34 @@ void QmlPlayerBridge::tickNetpad() {
     next[QStringLiteral("error")] = QString::fromStdString(i.netpadError.empty() ? i.netpadSocket.lastError() : i.netpadError);
     next[QStringLiteral("sent")] = QVariant::fromValue<qulonglong>(i.netpadSent);
     next[QStringLiteral("failed")] = QVariant::fromValue<qulonglong>(i.netpadFailed);
+    if (answers) {
+        const auto& a = *i.netpadAck;
+        next[QStringLiteral("rttMs")] = std::round(i.netpadRtt.median() * 100.0) / 100.0;
+        next[QStringLiteral("rttP95Ms")] = std::round(i.netpadRtt.p95() * 100.0) / 100.0;
+        next[QStringLiteral("insertUs")] = int(a.recvToInsertUs);
+        next[QStringLiteral("padLive")] = (a.state & netpad::kAckLive) != 0;
+        next[QStringLiteral("padPending")] = (a.state & netpad::kAckPending) != 0;
+        next[QStringLiteral("padInserted")] = (a.state & netpad::kAckInserted) != 0;
+        next[QStringLiteral("padEvicted")] = (a.state & netpad::kAckEvicted) != 0;
+        next[QStringLiteral("padHid")] = (a.state & netpad::kAckHid) != 0;
+        next[QStringLiteral("title")] = QString::fromStdString(a.title);
+        next[QStringLiteral("insertResult")] = QStringLiteral("0x%1").arg(quint32(a.insertResult), 8, 16, QLatin1Char('0'));
+    }
     const auto pad = i.controller.capabilities();
     next[QStringLiteral("pad")] = live && pad.connected ? QString::fromStdString(pad.name) : QString();
     if (next != i.netpadState) {
         // The counters change all the time: the interface hears of them about once a second.
-        const bool onlyCounters = next.value(QStringLiteral("state")) == i.netpadState.value(QStringLiteral("state")) &&
-                                  next.value(QStringLiteral("error")) == i.netpadState.value(QStringLiteral("error")) &&
-                                  next.value(QStringLiteral("pad")) == i.netpadState.value(QStringLiteral("pad"));
+        bool onlyCounters = true;
+        for (const char* k : {"state", "error", "pad", "padLive", "padPending", "padEvicted", "padHid", "title"})
+            onlyCounters = onlyCounters && next.value(QLatin1String(k)) == i.netpadState.value(QLatin1String(k));
+        const QString was = i.netpadState.value(QStringLiteral("state")).toString();
+        const QString is = next.value(QStringLiteral("state")).toString();
+        if (is != was && is == QLatin1String("noanswer")) {
+            veyra::log::warn("netpad", std::format("no ack from {}", i.netpadSocket.address()));
+            emit notice(tr("网络控制 PS5：PS5 没有回应。WASDsense 载荷在运行吗？密钥一致吗？这台电脑在 allow 列表里吗？"), true);
+        }
+        if (is != was && is == QLatin1String("sending") && was == QLatin1String("noanswer"))
+            veyra::log::info("netpad", "the PS5 answers");
         const auto now = std::chrono::steady_clock::now();
         static thread_local std::chrono::steady_clock::time_point told{};
         if (!onlyCounters || now - told >= std::chrono::seconds(1)) {

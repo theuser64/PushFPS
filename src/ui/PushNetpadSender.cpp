@@ -55,6 +55,17 @@ bool PushNetpadSender::send(const std::uint8_t* data, std::size_t size) {
     return false;
 }
 
+int PushNetpadSender::receive(std::uint8_t* data, std::size_t size) {
+    if (socket_ == kInvalid) return -1;
+    const int n = ::recv(SOCKET(socket_), reinterpret_cast<char*>(data), int(size), 0);
+    if (n >= 0) return n;
+    const int e = WSAGetLastError();
+    // WSAECONNRESET: an ICMP "port unreachable" from the PS5 (payload not running) on a connected socket.
+    if (e == WSAEWOULDBLOCK || e == WSAECONNRESET || e == WSAEMSGSIZE) return 0;
+    lastError_ = std::format("receive failed ({})", e);
+    return -1;
+}
+
 void PushNetpadSender::close() {
     if (socket_ != kInvalid) closesocket(SOCKET(socket_));
     socket_ = kInvalid;

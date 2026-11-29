@@ -90,6 +90,7 @@ DialogLayer {
     onShownChanged: if (!shown) { veyra.pushKbmStopListening(); kbm.note = "" }
     Connections {
         target: veyra
+        function onPushKbmDeadzoneFound(percent) { kbm.set("dz", Math.round(percent)) }
         function onPushKbmBinding(control, slot, code) {
             kbm.note = ""
             if (control === kbm.allControls.length) { kbm.save(Kbm.withRelease(kbm.cfg, code)); return }
@@ -180,14 +181,24 @@ DialogLayer {
             label: qsTr("摇杆起点")
             help: qsTr("游戏会忽略推得很轻的摇杆。鼠标一动，摇杆就至少推到这里，小幅移动也能转动视角。视角在鼠标不动时还在漂，就调低；小幅移动没有反应，就调高")
             hint: kbm.cfg.dz + "%"
-            VSlider {
-                objectName: "pushfps-kbm-dz"
-                implicitWidth: 170
-                valueFromModel: true
-                resettable: true; defaultValue: Number(kbm.defaults.dz)
-                from: 0; to: 50; stepSize: 1
-                value: kbm.cfg.dz
-                onMoved: value => kbm.set("dz", Math.round(value))
+            RowLayout {
+                spacing: 6
+                VSlider {
+                    objectName: "pushfps-kbm-dz"
+                    implicitWidth: 170
+                    valueFromModel: true
+                    resettable: true; defaultValue: Number(kbm.defaults.dz)
+                    from: 0; to: 50; stepSize: 1
+                    value: kbm.cfg.dz
+                    onMoved: value => kbm.set("dz", Math.round(value))
+                }
+                // WASDsense: measure the game's own dead zone (the right stick creeps right; stop it when the camera turns).
+                VButton {
+                    objectName: "pushfps-kbm-dz-find"
+                    ghost: (kbm.kbmState.probe ?? -1) < 0
+                    text: (kbm.kbmState.probe ?? -1) >= 0 ? qsTr("动了（%1%）").arg(kbm.kbmState.probe) : qsTr("测量")
+                    onClicked: veyra.pushKbmFindDeadzone((kbm.kbmState.probe ?? -1) < 0)
+                }
             }
         }
         VRow {
