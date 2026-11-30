@@ -25,6 +25,7 @@ QVariantMap QmlPlayerBridge::pushNetpad() const {
 #endif
     out[QStringLiteral("enabled")] = i.prefBool("ps5Netpad", false);
     out[QStringLiteral("background")] = i.prefBool("ps5NetpadBackground", false);
+    out[QStringLiteral("controlOnly")] = i.prefBool("ps5NetpadControlOnly", false);
     out[QStringLiteral("host")] = i.prefString("ps5NetpadHost");
     out[QStringLiteral("port")] = i.prefInt("ps5NetpadPort", netpad::kDefaultPort);
     out[QStringLiteral("key")] = i.prefString("ps5NetpadKey");
@@ -36,12 +37,13 @@ void QmlPlayerBridge::pushNetpadSet(const QString& key, const QVariant& value) {
     auto& i = *impl_;
     static const QHash<QString, QString> keys{{QStringLiteral("enabled"), QStringLiteral("ps5Netpad")},
                                               {QStringLiteral("background"), QStringLiteral("ps5NetpadBackground")},
+                                              {QStringLiteral("controlOnly"), QStringLiteral("ps5NetpadControlOnly")},
                                               {QStringLiteral("host"), QStringLiteral("ps5NetpadHost")},
                                               {QStringLiteral("port"), QStringLiteral("ps5NetpadPort")},
                                               {QStringLiteral("key"), QStringLiteral("ps5NetpadKey")}};
     if (!keys.contains(key)) return;
     QVariant v;
-    if (key == QLatin1String("enabled") || key == QLatin1String("background")) v = value.toBool();
+    if (key == QLatin1String("enabled") || key == QLatin1String("background") || key == QLatin1String("controlOnly")) v = value.toBool();
     else if (key == QLatin1String("port")) {
         const int port = value.toInt();
         if (port < 1 || port > 65535) { emit notice(tr("端口要在 1 到 65535 之间"), true); emit pushNetpadChanged(); return; }
@@ -85,7 +87,16 @@ void QmlPlayerBridge::tickNetpad() {
     // Another session reads the shared pad (PS5 Remote Play control of the capture card): SDL calls stay on
     // one thread, so the link waits for it to end.
     const bool padBusy = i.padUsers != 0;
-    const bool want = enabled && !host.isEmpty() && localPicture && !padBusy;
+    // Control only: no picture needed. PushFPS is just the translator (keyboard, mouse and controller -> the
+    // PS5) while the console's picture goes straight to a display. A stream that carries its own input still
+    // wins: the link stays off while one plays.
+    const bool streamWithInput = s.running && !s.failed && (s.remotePlay || s.moonlightActive
+#ifdef VEYRA_ENABLE_XBOX
+                                                            || s.xboxActive
+#endif
+                                                            );
+    const bool controlOnly = i.prefBool("ps5NetpadControlOnly", false) && !streamWithInput;
+    const bool want = enabled && !host.isEmpty() && (localPicture || controlOnly) && !padBusy;
     bool running = i.netpadLink.running();
     if (!want && running) { stopNetpad(); running = false; }
     if (want && !running) {

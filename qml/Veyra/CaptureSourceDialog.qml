@@ -696,6 +696,16 @@ DialogLayer {
                 onToggled: checked => veyra.pushNetpadSet("background", checked)
             }
         }
+        VRow {
+            visible: captureDialog.npOn
+            label: qsTr("只控制，不要画面")
+            hint: qsTr("不播放采集卡也发送：PushFPS 只把键鼠和手柄转给 PS5，画面直接接显示器")
+            VSwitch {
+                objectName: "capture-netpad-control-only"
+                checked: captureDialog.np.controlOnly === true
+                onToggled: checked => veyra.pushNetpadSet("controlOnly", checked)
+            }
+        }
     }
     DialogNote {
         objectName: "capture-netpad-note"

@@ -11827,6 +11827,24 @@
    "ru": "Ни слез, ни ожидания VSync (самая низкая задержка)"
   },
   {
+   "zh": "不播放采集卡也发送：PushFPS 只把键鼠和手柄转给 PS5，画面直接接显示器",
+   "src": "qml/CaptureSourceDialog.qml",
+   "zh-TW": "不播放擷取卡也傳送：PushFPS 只把鍵鼠和手把轉給 PS5，畫面直接接顯示器",
+   "en": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "ja": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "ko": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "nl": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "de": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "es": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "fr": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "it": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "pt-BR": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "tr": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "ar": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "pl": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display",
+   "ru": "Sends without the capture card playing: PushFPS only passes the keyboard, mouse and controller to the PS5 while its picture goes straight to a display"
+  },
+  {
    "zh": "不支持",
    "src": "src/ui/bridge/FrameGeneration.cpp",
    "zh-TW": "不支援",
@@ -22680,6 +22698,24 @@
    "ar": "فقط يغير الميكروفون في التسجيلات والمجاري ليس ما تسمعه بنفسك",
    "pl": "Tylko zmienia mikrofon w nagraniach i strumieniach, nie to, co się słyszy.",
    "ru": "Меняет только микрофон в записях и потоках, а не то, что слышите сами."
+  },
+  {
+   "zh": "只控制，不要画面",
+   "src": "qml/CaptureSourceDialog.qml",
+   "zh-TW": "只控制，不要畫面",
+   "en": "Control only, no picture",
+   "ja": "Control only, no picture",
+   "ko": "Control only, no picture",
+   "nl": "Control only, no picture",
+   "de": "Control only, no picture",
+   "es": "Control only, no picture",
+   "fr": "Control only, no picture",
+   "it": "Control only, no picture",
+   "pt-BR": "Control only, no picture",
+   "tr": "Control only, no picture",
+   "ar": "Control only, no picture",
+   "pl": "Control only, no picture",
+   "ru": "Control only, no picture"
   },
   {
    "zh": "只改变你听到的声音",
